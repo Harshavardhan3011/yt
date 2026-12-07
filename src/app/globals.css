@@ -1,0 +1,352 @@
+@import "tailwindcss";
+
+/*
+ * PAVANI GAMING design system.
+ * Colours live in --pg-* variables so the whole site (public + dashboards) follows
+ * [data-theme]. Tailwind utilities (bg-panel, text-muted, border-line/60 …) resolve to them.
+ * Dark is the default; light is opt-in via the theme toggle.
+ */
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+@theme inline {
+  --color-void: var(--pg-void);
+  --color-ink: var(--pg-ink);
+  --color-panel: var(--pg-panel);
+  --color-panel-2: var(--pg-panel-2);
+  --color-line: var(--pg-line);
+  --color-line-2: var(--pg-line-2);
+  --color-text: var(--pg-text);
+  --color-muted: var(--pg-muted);
+  --color-dim: var(--pg-dim);
+  --color-ember: var(--pg-ember);
+  --color-ember-2: var(--pg-ember-2);
+  --color-blaze: var(--pg-blaze);
+  --color-magenta: var(--pg-magenta);
+  --color-ice: var(--pg-ice);
+  --color-gold: var(--pg-gold);
+  --color-ok: var(--pg-ok);
+  --color-warn: var(--pg-warn);
+  --color-bad: var(--pg-bad);
+
+  --font-display: var(--font-tight), "Inter Tight", system-ui, sans-serif;
+  --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
+  --font-mono: var(--font-jet), ui-monospace, monospace;
+}
+
+@theme {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-marquee: marquee 40s linear infinite;
+  --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
+  --animate-float: float 6s ease-in-out infinite;
+}
+
+:root {
+  color-scheme: dark;
+  --pg-void: #07060b;
+  --pg-ink: #0b0a10;
+  --pg-panel: #121018;
+  --pg-panel-2: #1a1722;
+  --pg-line: #24202e;
+  --pg-line-2: #353043;
+  --pg-text: #f5f3f8;
+  --pg-muted: #a39cb2;
+  --pg-dim: #6f6782;
+  --pg-ember: #ff6a1a;
+  --pg-ember-2: #ffa23d;
+  --pg-blaze: #ff2e63;
+  --pg-magenta: #ff2e88;
+  --pg-ice: #62e6ff;
+  --pg-gold: #ffc53d;
+  --pg-ok: #34d399;
+  --pg-warn: #fbbf24;
+  --pg-bad: #f43f5e;
+  --pg-on-ember: #160800;
+  --pg-shadow: 0 30px 80px -30px rgb(0 0 0 / 0.85);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --pg-void: #f7f5f2;
+  --pg-ink: #efebe6;
+  --pg-panel: #ffffff;
+  --pg-panel-2: #f2eee9;
+  --pg-line: #e6e0d8;
+  --pg-line-2: #d3ccc2;
+  --pg-text: #15121a;
+  --pg-muted: #5c5566;
+  --pg-dim: #8b8494;
+  --pg-ember: #f2600f;
+  --pg-ember-2: #c2410c;
+  --pg-blaze: #e11d48;
+  --pg-magenta: #db2777;
+  --pg-ice: #0891b2;
+  --pg-gold: #b45309;
+  --pg-ok: #059669;
+  --pg-warn: #b45309;
+  --pg-bad: #e11d48;
+  --pg-on-ember: #1a0a00;
+  --pg-shadow: 0 30px 70px -35px rgb(60 40 20 / 0.35);
+}
+
+@keyframes marquee {
+  to { transform: translateX(-50%); }
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+@layer base {
+  html {
+    background: var(--color-void);
+    color: var(--color-text);
+    -webkit-tap-highlight-color: transparent;
+  }
+  html.lenis, html.lenis body { height: auto; }
+  .lenis.lenis-smooth { scroll-behavior: auto !important; }
+  .lenis.lenis-stopped { overflow: hidden; }
+
+  /* Slide-in reveals start off-screen; clip (not hidden) so the mobile layout viewport never widens
+     and no scroll container is created (keeps Lenis + sticky pinning working). */
+  html, body { overflow-x: clip; }
+  @supports not (overflow-x: clip) { body { overflow-x: hidden; } }
+  body {
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection { background: var(--color-ember); color: var(--pg-on-ember); }
+  :focus-visible { outline: 2px solid var(--color-ember); outline-offset: 2px; }
+}
+/* theme switch: smooth colour change, never on first paint */
+html.theme-anim, html.theme-anim * { transition: background-color 0.35s ease, border-color 0.35s ease, color 0.2s ease !important; }
+
+/*
+ * Component classes live in @layer components so Tailwind utilities on the same element
+ * (hidden, px-3, rounded-full, bg-…) always win — unlayered CSS would silently override them.
+ */
+@layer components {
+/* ── Textures ─────────────────────────────────────────────── */
+.noise { position: relative; }
+.noise::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+/* subtle dot matrix (kept under the old name so existing markup picks it up) */
+.grid-bg, .dots {
+  background-image: radial-gradient(color-mix(in oklab, var(--color-text) 14%, transparent) 1px, transparent 1.2px);
+  background-size: 14px 14px;
+}
+
+/* Halftone "art" panels: brand gradient seen through a dot screen (cards, feature media) */
+.art {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 90% at 0% 0%, var(--art-a, #ffb36b) 0%, transparent 55%),
+    radial-gradient(110% 100% at 100% 10%, var(--art-b, #ff2e88) 0%, transparent 60%),
+    radial-gradient(120% 120% at 60% 110%, var(--art-c, #7c5cff) 0%, transparent 65%),
+    var(--art-base, #2a1420);
+}
+.art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(rgb(0 0 0 / 0.42) 1.1px, transparent 1.6px);
+  background-size: 5px 5px;
+  mix-blend-mode: multiply;
+}
+.art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(rgb(255 255 255 / 0.22) 0.8px, transparent 1.2px);
+  background-size: 5px 5px;
+  background-position: 2.5px 2.5px;
+  mix-blend-mode: soft-light;
+}
+.art-ember { --art-a: #ffc37a; --art-b: #ff6a1a; --art-c: #ff2e63; --art-base: #3a1408; }
+.art-magenta { --art-a: #ffb0d2; --art-b: #ff2e88; --art-c: #7c5cff; --art-base: #2a0c22; }
+.art-ice { --art-a: #b8f3ff; --art-b: #62e6ff; --art-c: #5b6cff; --art-base: #0a1a2e; }
+.art-gold { --art-a: #fff0b0; --art-b: #ffc53d; --art-c: #ff6a1a; --art-base: #2e1d06; }
+.art-dusk { --art-a: #ffcf9a; --art-b: #ff6a8e; --art-c: #62e6ff; --art-base: #1c1430; }
+[data-theme="light"] .art { --art-base: #fbe3d3; }
+[data-theme="light"] .art-ice { --art-base: #d9f4fb; }
+[data-theme="light"] .art-magenta { --art-base: #f9dcea; }
+[data-theme="light"] .art-dusk { --art-base: #ece2f7; }
+[data-theme="light"] .art::before { background-image: radial-gradient(rgb(0 0 0 / 0.16) 1.1px, transparent 1.6px); }
+
+.text-fire {
+  background: linear-gradient(100deg, var(--color-ember-2) 0%, var(--color-ember) 35%, var(--color-blaze) 70%, var(--color-magenta) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.text-stroke {
+  -webkit-text-stroke: 1.5px color-mix(in oklab, var(--color-text) 28%, transparent);
+  color: transparent;
+}
+
+/* Retired angular HUD cut corners → soft rounded panels */
+.hud { position: relative; border-radius: 22px; }
+.hud-sm { border-radius: 16px; }
+
+/* ── Surfaces ─────────────────────────────────────────────── */
+.card {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 20px;
+}
+.glass {
+  background: color-mix(in oklab, var(--color-void) 72%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+.window {
+  background: color-mix(in oklab, var(--color-panel) 92%, transparent);
+  border: 1px solid var(--color-line-2);
+  border-radius: 28px;
+  box-shadow: var(--pg-shadow), inset 0 1px 0 color-mix(in oklab, var(--color-text) 6%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+/* ── Buttons (pills) ──────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0 1.2rem;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.9rem;
+  letter-spacing: -0.005em;
+  border-radius: 999px;
+  transition: transform 0.25s var(--ease-out-expo), background 0.2s, box-shadow 0.25s, border-color 0.2s, opacity 0.2s, color 0.2s;
+  position: relative;
+  white-space: nowrap;
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; pointer-events: none; }
+.btn-fire { color: var(--pg-on-ember); background: var(--color-ember); }
+.btn-fire:hover { background: color-mix(in oklab, var(--color-ember) 88%, white); transform: translateY(-1px); }
+.btn-solid { color: var(--color-void); background: var(--color-text); }
+.btn-solid:hover { background: color-mix(in oklab, var(--color-text) 86%, var(--color-void)); transform: translateY(-1px); }
+.btn-ghost {
+  color: var(--color-text);
+  border: 1px solid var(--color-line-2);
+  background: color-mix(in oklab, var(--color-panel) 40%, transparent);
+}
+.btn-ghost:hover { background: var(--color-panel-2); border-color: color-mix(in oklab, var(--color-text) 30%, transparent); }
+.btn-danger { color: #fff; background: #be123c; }
+.btn-danger:hover { background: #e11d48; }
+.btn-sm { min-height: 36px; padding: 0 0.9rem; font-size: 0.82rem; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  border: 1px solid var(--color-line-2);
+  color: var(--color-muted);
+  background: color-mix(in oklab, var(--color-panel) 60%, transparent);
+  white-space: nowrap;
+}
+.chip-live { color: #fff; background: #e11d48; border-color: #e11d48; }
+.chip-ok { color: var(--color-ok); border-color: color-mix(in oklab, var(--color-ok) 40%, transparent); background: color-mix(in oklab, var(--color-ok) 10%, transparent); }
+.chip-warn { color: var(--color-warn); border-color: color-mix(in oklab, var(--color-warn) 40%, transparent); background: color-mix(in oklab, var(--color-warn) 10%, transparent); }
+.chip-bad { color: var(--color-bad); border-color: color-mix(in oklab, var(--color-bad) 40%, transparent); background: color-mix(in oklab, var(--color-bad) 10%, transparent); }
+.chip-fire { color: var(--color-ember-2); border-color: color-mix(in oklab, var(--color-ember) 40%, transparent); background: color-mix(in oklab, var(--color-ember) 10%, transparent); }
+.live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 999px; background: currentColor; animation: var(--animate-pulse-dot); }
+
+.eyebrow {
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--color-ember-2);
+}
+
+.h-display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.035em;
+}
+
+/* ── Forms ────────────────────────────────────────────────── */
+.field { display: grid; gap: 0.4rem; }
+.label { font-size: 0.8rem; font-weight: 600; color: var(--color-muted); }
+.input, .select, .textarea {
+  width: 100%;
+  min-height: 44px;
+  background: color-mix(in oklab, var(--color-void) 55%, var(--color-panel));
+  border: 1px solid var(--color-line-2);
+  border-radius: 12px;
+  padding: 0.6rem 0.85rem;
+  color: var(--color-text);
+  font-size: 16px; /* prevents iOS zoom */
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.textarea { min-height: 110px; resize: vertical; }
+.input:focus, .select:focus, .textarea:focus {
+  outline: none;
+  border-color: var(--color-ember);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-ember) 20%, transparent);
+}
+.input::placeholder, .textarea::placeholder { color: var(--color-dim); }
+.check { width: 18px; height: 18px; accent-color: var(--color-ember); }
+
+/* ── Data table ───────────────────────────────────────────── */
+.tbl { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.tbl th { text-align: left; font-weight: 600; color: var(--color-muted); font-size: 0.74rem; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--color-line); white-space: nowrap; }
+.tbl td { padding: 0.7rem 0.75rem; border-bottom: 1px solid color-mix(in oklab, var(--color-line) 70%, transparent); vertical-align: middle; }
+.tbl tr:hover td { background: color-mix(in oklab, var(--color-text) 2.5%, transparent); }
+
+.scrollbar-none::-webkit-scrollbar { display: none; }
+.scrollbar-none { scrollbar-width: none; }
+
+.prose-pg p { margin: 0 0 1em; color: var(--color-muted); line-height: 1.75; }
+.prose-pg h2 { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.02em; font-size: 1.45rem; margin: 1.6em 0 0.5em; }
+.prose-pg ul { list-style: disc; padding-left: 1.2em; color: var(--color-muted); margin-bottom: 1em; }
+.prose-pg li { margin: 0.3em 0; }
+.prose-pg a { color: var(--color-ember-2); text-decoration: underline; }
+} /* end @layer components */
+
+/* ── Scroll-reveal defaults (GSAP takes over when JS runs) ── */
+.js [data-reveal] { opacity: 0; }
+.js [data-split] .w { transform: translateY(105%); }
+@media (prefers-reduced-motion: reduce) {
+  .js [data-reveal] { opacity: 1 !important; transform: none !important; }
+  .js [data-split] .w { transform: none !important; }
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+}
+
+/* Feature scrollytelling: media panels cross-fade as the left list scrolls */
+[data-feature-media] { opacity: 0; transform: translateY(18px) scale(0.98); transition: opacity 0.6s var(--ease-out-expo), transform 0.8s var(--ease-out-expo); pointer-events: none; }
+[data-feature-media].is-on { opacity: 1; transform: none; pointer-events: auto; }
+[data-feature-item] { opacity: 0.38; transition: opacity 0.5s ease; }
+[data-feature-item].is-on { opacity: 1; }
+@media (max-width: 1023px) {
+  [data-feature-item] { opacity: 1; }
+}

@@ -1,0 +1,107 @@
+import Link from "next/link";
+import { Monitor, ShieldCheck, ShieldAlert } from "lucide-react";
+import { requireUser } from "@/lib/auth/session";
+import { sql } from "@/lib/db";
+import { DashHeader, Panel } from "@/components/dash/ui";
+import { ActionButton } from "@/components/dash/form";
+import { ChangePasswordForm } from "@/components/change-password-form";
+import { SocialIcon } from "@/components/site/social-icon";
+import { revokeMySession, revokeOtherSessions, unlinkProvider } from "@/app/actions/auth";
+import { DiscordCode, EmailChange, TwoFactorManage } from "./parts";
+import { fmtDateTime, timeAgo } from "@/lib/utils";
+
+const ERRORS: Record<string, string> = {
+  linked_elsewhere: "That account is already linked to another PAVANI GAMING user.",
+  oauth: "The provider sign-in failed. Try again.",
+  cancelled: "Linking was cancelled.",
+};
+
+export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ linked?: string; error?: string }> }) {
+  const sp = await searchParams;
+  const s = await requireUser("/dashboard/security");
+  const u = s.user;
+  const [sessions, codesLeft] = await Promise.all([
+    sql<{ id: string; ip: string | null; user_agent: string | null; created_at: Date; last_seen_at: Date }[]>`
+      select id, ip, user_agent, created_at, last_seen_at from sessions where user_id = ${u.id} and expires_at > now() order by last_seen_at desc`,
+    sql<{ n: number }[]>`select count(*)::int as n from recovery_codes where user_id = ${u.id} and used_at is null`.then((r) => r[0].n),
+  ]);
+
+  return (
+    <div className="space-y-6">
+      <DashHeader eyebrow="Account security" title="Security" desc="Password, two-factor authentication, sign-in methods and active sessions." />
+      {sp.error ? <p className="rounded-xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{ERRORS[sp.error] ?? "Something went wrong."}</p> : null}
+      {sp.linked ? <p className="rounded-xl border border-ok/40 bg-ok/10 px-4 py-3 text-sm text-ok">{sp.linked === "google" ? "Google" : "Discord"} account linked.</p> : null}
+
+      <Panel
+        title="Two-factor authentication"
+        actions={u.totp_enabled ? <span className="chip chip-ok"><ShieldCheck className="size-3" /> On</span> : <span className="chip chip-warn"><ShieldAlert className="size-3" /> Off</span>}
+        desc={u.totp_enabled ? `${codesLeft} recovery codes left.` : "Protect your account with an authenticator app."}
+      >
+        {u.totp_enabled ? <TwoFactorManage required={u.requires2fa} /> : <Link href="/account/2fa" className="btn btn-fire btn-sm">Set up 2FA</Link>}
+      </Panel>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Panel title="Change password">
+          <ChangePasswordForm />
+        </Panel>
+        <Panel title="Email address" desc="Used for verification codes and password resets only.">
+          <EmailChange current={u.email} />
+        </Panel>
+      </div>
+
+      <Panel title="Sign-in methods" desc="Link Google or Discord for one-tap login. Linking Discord also syncs your guild roles in the server.">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex items-center gap-3 rounded-xl border border-line bg-void/40 p-4">
+            <span className="grid size-10 place-items-center rounded-xl border border-line-2 bg-white font-bold text-black">G</span>
+            <div className="flex-1">
+              <div className="font-semibold">Google</div>
+              <div className="text-xs text-muted">{u.google_id ? "Linked" : "Not linked"}</div>
+            </div>
+            {u.google_id ? (
+              <ActionButton action={unlinkProvider.bind(null, "google")} confirm="Unlink Google?">Unlink</ActionButton>
+            ) : (
+              <a href="/api/auth/google?mode=link&next=/dashboard/security?linked=google" className="btn btn-ghost btn-sm">Link</a>
+            )}
+          </div>
+          <div id="discord" className="flex items-center gap-3 rounded-xl border border-line bg-void/40 p-4">
+            <span className="grid size-10 place-items-center rounded-xl bg-[#5865F2]"><SocialIcon name="discord" className="size-5 text-white" /></span>
+            <div className="flex-1">
+              <div className="font-semibold">Discord</div>
+              <div className="text-xs text-muted">{u.discord_id ? `@${u.discord_username}` : "Not linked"}</div>
+            </div>
+            {u.discord_id ? (
+              <ActionButton action={unlinkProvider.bind(null, "discord")} confirm="Unlink Discord? Your server roles will no longer sync.">Unlink</ActionButton>
+            ) : (
+              <a href="/api/auth/discord?mode=link&next=/dashboard/security?linked=discord" className="btn btn-ghost btn-sm">Link</a>
+            )}
+          </div>
+        </div>
+        {!u.discord_id ? (
+          <div className="mt-4 rounded-xl border border-line p-4">
+            <div className="mb-2 text-sm font-semibold">Or link from inside Discord</div>
+            <DiscordCode />
+          </div>
+        ) : null}
+      </Panel>
+
+      <Panel title="Active sessions" actions={sessions.length > 1 ? <ActionButton action={revokeOtherSessions} confirm="Sign out every other device?">Sign out others</ActionButton> : null}>
+        <ul className="divide-y divide-line">
+          {sessions.map((x) => (
+            <li key={x.id} className="flex flex-wrap items-center gap-3 py-3">
+              <Monitor className="size-5 text-muted" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm">
+                  {x.user_agent?.slice(0, 90) ?? "Unknown device"} {x.id === s.id ? <span className="chip chip-ok ml-1">This device</span> : null}
+                </div>
+                <div className="text-xs text-dim">
+                  Signed in {fmtDateTime(x.created_at)} · active {timeAgo(x.last_seen_at)}
+                </div>
+              </div>
+              {x.id !== s.id ? <ActionButton action={revokeMySession.bind(null, x.id)}>Sign out</ActionButton> : null}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </div>
+  );
+}

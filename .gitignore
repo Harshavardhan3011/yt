@@ -1,0 +1,16 @@
+node_modules
+.next
+out
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+
+# local / editor
+.claude/settings.local.json
+*.log
+*.zip
+.vercel
+.DS_Store
+Thumbs.db
