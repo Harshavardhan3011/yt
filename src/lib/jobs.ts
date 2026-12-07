@@ -229,9 +229,18 @@ async function every(name: string, ms: number, fn: () => Promise<unknown>) {
 }
 
 let running = false;
+let lastLoaded = false;
 export async function tick() {
   if (running) return;
   running = true;
+  // Serverless instances start with empty memory: restore last-run times so a cold start
+  // doesn't re-run every sync (and burn YouTube quota). Saved back after each tick.
+  if (!lastLoaded) {
+    const saved = await getKv<Record<string, number>>("health:jobs_last").catch(() => null);
+    if (saved) for (const [k, v] of Object.entries(saved)) last[k] = Math.max(last[k] ?? 0, Number(v) || 0);
+    lastLoaded = true;
+  }
+  const before = JSON.stringify(last);
   try {
     const interval = Math.max(10_000, Number(process.env.YOUTUBE_POLL_INTERVAL_MS) || 15_000);
     await every("live", interval - 1000, checkLive);
@@ -241,6 +250,7 @@ export async function tick() {
     await every("channel", 30 * 60_000, syncChannel);
     await every("playlists", 6 * 60 * 60_000, syncPlaylists);
   } finally {
+    if (JSON.stringify(last) !== before) await setKv("health:jobs_last", { ...last }).catch(() => {});
     running = false;
   }
 }
