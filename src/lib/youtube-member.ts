@@ -250,6 +250,13 @@ export async function saveMemberYoutubeConnection(opts: {
       last_synced_at = now(),
       updated_at = now()`;
 
+  // Google-verified ownership also counts for live chat (!vote, coins, membership) — but never
+  // overwrites a live-chat link the user (or another user) already has.
+  await sql`
+    insert into ytbot_links (channel_id, user_id, display_name)
+    values (${opts.channel.channelId}, ${opts.userId}, ${opts.channel.channelTitle.slice(0, 80)})
+    on conflict do nothing`.catch(() => {});
+
   await audit(opts.userId, "youtube.member_connect", opts.channel.channelId, {
     title: opts.channel.channelTitle,
   });

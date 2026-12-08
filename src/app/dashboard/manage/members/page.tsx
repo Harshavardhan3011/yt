@@ -7,6 +7,7 @@ import { DashHeader, Panel, EmptyNote, StatusChip, Avatar, Stat } from "@/compon
 import { ActionButton, ActionForm, Field } from "@/components/dash/form";
 import { createGuildAccount, removeFromGuild, resetMemberPassword, setMemberStatus, updateMember } from "@/app/actions/guild";
 import { fmtDate, fmtDateTime, timeAgo } from "@/lib/utils";
+import { membershipByUser, type MembershipState } from "@/lib/yt-membership";
 
 const ROLE_LABEL: Record<string, string> = { guild_leader: "Guild Leader", co_leader: "Co-Leader", team_manager: "Guild Manager", squad_leader: "Squad Leader", guild_member: "Member" };
 const YT_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
@@ -85,6 +86,7 @@ export default async function MembersPage({
       : Promise.resolve(null),
   ]);
   const c = (k: string) => counts.find((x) => x.status === k)?.n ?? 0;
+  const ytMember = canViewYoutube ? await membershipByUser(members.map((m) => m.id)) : new Map<string, MembershipState>();
 
   return (
     <div className="space-y-6">
@@ -162,6 +164,9 @@ export default async function MembersPage({
                       ) : (
                         <span className="chip text-dim">No YouTube</span>
                       )
+                    ) : null}
+                    {ytMember.get(m.id) === "member" ? (
+                      <span className="chip chip-fire" title="Seen as a PAVANI GAMING channel member in YouTube live chat">YT member</span>
                     ) : null}
                     {m.must_change_password ? <span className="chip chip-warn">temp password</span> : null}
                     <StatusChip status={m.status} />

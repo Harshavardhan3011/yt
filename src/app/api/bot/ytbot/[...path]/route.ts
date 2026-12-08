@@ -150,8 +150,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
       await tx`delete from ytbot_links where user_id = ${row.user_id} or channel_id = ${channelId}`;
       await tx`insert into ytbot_links (channel_id, user_id, display_name) values (${channelId}, ${row.user_id}, ${str(body.display_name, 80)})`;
     });
+    // isChatSponsor from the very message that carried the code (set by YouTube, not by the viewer)
+    if (typeof body.is_member === "boolean") {
+      await sql`insert into ytbot_viewers (channel_id, display_name, is_member, first_seen, last_seen, updated_at)
+                values (${channelId}, ${str(body.display_name, 100) ?? "viewer"}, ${body.is_member}, now(), now(), now())
+                on conflict (channel_id) do update set is_member = excluded.is_member, last_seen = now(), updated_at = now()`.catch(() => {});
+    }
     await audit(row.user_id, "ytbot.link", channelId, {});
-    return json({ ok: true, user_id: row.user_id, name: row.name });
+    return json({ ok: true, user_id: row.user_id, name: row.name, member: body.is_member === true });
   }
 
   if (route === "vote") {

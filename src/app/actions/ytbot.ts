@@ -1,8 +1,8 @@
 "use server";
-import { randomInt } from "node:crypto";
 import { sql } from "@/lib/db";
 import { actor, DENIED, fail, ok, type R } from "@/lib/action";
 import { audit, rateLimit } from "@/lib/audit";
+import { createYtLinkCodeFor } from "@/lib/yt-membership";
 import { can, getSession } from "@/lib/auth/session";
 import { BUILTINS, CHANCE_COMMANDS, FUN_COMMANDS, REPLY_MODES, ROUND_GAMES, botStatus, getYtConfig, queueAction, saveYtConfig } from "@/lib/ytbot";
 import { clearOwnerToken } from "@/lib/ytowner";
@@ -460,10 +460,7 @@ export async function createYtLinkCode(_: R): Promise<R> {
   const sess = await getSession();
   if (!sess) return fail("Sign in first.");
   if (!rateLimit(`ytlink:${sess.user.id}`, 5, 10 * 60_000)) return fail("Too many codes — wait a few minutes.");
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join("");
-  await sql`delete from ytbot_link_codes where user_id = ${sess.user.id}`;
-  await sql`insert into ytbot_link_codes (code, user_id, expires_at) values (${code}, ${sess.user.id}, now() + interval '15 minutes')`;
+  const code = await createYtLinkCodeFor(sess.user.id);
   return { ok: true, message: `Type !link ${code} in PAVANI's YouTube live chat within 15 minutes.`, data: { code } };
 }
 

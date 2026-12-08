@@ -7,6 +7,8 @@ import { PREF_KEYS } from "@/lib/notify";
 import { siteUrl } from "@/lib/utils";
 import { normalizeSocial } from "@/lib/social";
 import { staffDiscordIds, userIdForDiscord } from "@/lib/auth/access";
+import { audit, rateLimit } from "@/lib/audit";
+import { createYtLinkCodeFor, getYoutubeIdentity } from "@/lib/yt-membership";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +67,20 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
       if (what === "shorts") return json(await listVideos({ kind: "short", limit: 5 }));
       if (what === "replay") return json(await listVideos({ kind: "replay", limit: 3 }));
       if (what === "schedule") return json(await upcomingStreams());
+      if (what === "me") {
+        // Discord /youtube member — only the caller's own linked account, never anyone else's
+        const u = await rolesForDiscord(url.searchParams.get("discord_id") ?? "");
+        if (!u) return json({ linked: false, verify: siteUrl("/dashboard/security#yt-member") });
+        const id = await getYoutubeIdentity(u.id);
+        return json({
+          linked: true,
+          name: u.display_name,
+          channels: id.channels.map((c) => ({ title: c.title, via: c.via })),
+          membership: id.membership,
+          checkedAt: id.checkedAt,
+          verify: siteUrl("/dashboard/security#yt-member"),
+        });
+      }
       return json({ error: "unknown" }, 404);
     }
     case "guild": {
@@ -144,6 +160,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
         return json({ ok: true });
       }
       break;
+    }
+    case "ytcode": {
+      // Discord /youtube verify → live-chat code for the caller's OWN linked website account
+      const u = await rolesForDiscord(String(body.discord_id ?? ""));
+      if (!u || u.status !== "active") return json({ ok: false, linked: false, error: "Link your Discord to the website first (/link)." });
+      if (!rateLimit(`ytlink:${u.id}`, 5, 10 * 60_000)) return json({ ok: false, linked: true, error: "Too many codes — wait a few minutes." });
+      const code = await createYtLinkCodeFor(u.id);
+      await audit(u.id, "ytbot.link_code", "discord", {});
+      return json({ ok: true, linked: true, code, minutes: 15 });
     }
     case "link": {
       const code = String(body.code ?? "").trim().toUpperCase();

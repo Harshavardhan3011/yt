@@ -13,6 +13,7 @@ import { DiscordCode, EmailChange, TwoFactorManage, YouTubeCode } from "./parts"
 import { unlinkYoutube } from "@/app/actions/ytbot";
 import { getMemberYoutubeConnection, getPendingYoutubeSelection } from "@/lib/youtube-member";
 import { YoutubeConnectCard } from "@/components/dash/youtube-connect-card";
+import { getYoutubeIdentity } from "@/lib/yt-membership";
 import { isGuildmate } from "@/lib/dash-nav";
 import { fmtDateTime, timeAgo } from "@/lib/utils";
 
@@ -30,13 +31,14 @@ export default async function SecurityPage({
   const sp = await searchParams;
   const s = await requireUser("/dashboard/security");
   const u = s.user;
-  const [sessions, codesLeft, ytLink, ytConn, pendingYt] = await Promise.all([
+  const [sessions, codesLeft, ytLink, ytConn, pendingYt, ytIdentity] = await Promise.all([
     sql<{ id: string; ip: string | null; user_agent: string | null; created_at: Date; last_seen_at: Date }[]>`
       select id, ip, user_agent, created_at, last_seen_at from sessions where user_id = ${u.id} and expires_at > now() and revoked_at is null order by last_seen_at desc`,
     sql<{ n: number }[]>`select count(*)::int as n from recovery_codes where user_id = ${u.id} and used_at is null`.then((r) => r[0].n),
     sql<{ display_name: string | null; linked_at: Date }[]>`select display_name, linked_at from ytbot_links where user_id = ${u.id}`.then((r) => r[0] ?? null).catch(() => null),
     getMemberYoutubeConnection(u.id).catch(() => null),
     getPendingYoutubeSelection(sp.yt_select, u.id).catch(() => null),
+    getYoutubeIdentity(u.id),
   ]);
 
   return (
@@ -115,16 +117,62 @@ export default async function SecurityPage({
         />
       </Panel>
 
-      <Panel title="YouTube live chat" desc="Link your YouTube channel to vote in website polls from live chat (!vote) and connect your Bujjiii Coins to this account.">
-        {ytLink ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="chip chip-ok">Linked</span>
-            <span className="text-sm">{ytLink.display_name ?? "YouTube channel"} · since {fmtDateTime(ytLink.linked_at)}</span>
-            <ActionButton action={unlinkYoutube} confirm="Unlink your YouTube channel?">Unlink</ActionButton>
+      <div id="yt-member" className="scroll-mt-24" />
+      <Panel
+        title="YouTube live chat & channel membership"
+        desc="Verify your channel by typing a code in PAVANI's live chat, then your PAVANI GAMING membership is checked automatically from chat. Also unlocks !vote and Bujjiii Coins."
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-void/40 p-4">
+            <SocialIcon name="youtube" className="size-5 shrink-0 text-[#FF4E45]" />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold">
+                {ytIdentity.membership === "member"
+                  ? "PAVANI GAMING channel member ✓"
+                  : ytIdentity.membership === "not_member"
+                    ? "Not a channel member"
+                    : ytIdentity.linked
+                      ? "Membership not checked yet"
+                      : "No YouTube channel verified yet"}
+              </div>
+              <div className="text-xs text-muted">
+                {ytIdentity.membership === "unknown"
+                  ? ytIdentity.linked
+                    ? "Send any message in PAVANI's live chat — YouTube tells us if you're a member."
+                    : "Use “Connect YouTube” above or the live-chat code below."
+                  : `As of your last live-chat message ${timeAgo(ytIdentity.checkedAt!)}. Updates every time you chat.`}
+              </div>
+            </div>
+            {ytIdentity.membership === "member" ? <span className="chip chip-fire">Member</span> : null}
           </div>
-        ) : (
-          <YouTubeCode />
-        )}
+
+          {ytIdentity.channels.length ? (
+            <ul className="space-y-2 text-sm">
+              {ytIdentity.channels.map((c) => (
+                <li key={c.channelId} className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{c.title ?? "YouTube channel"}</span>
+                  <span className="font-mono text-xs text-dim">{c.channelId}</span>
+                  <span className="text-xs text-muted">
+                    verified via {c.via.map((v) => (v === "google" ? "Google" : "live chat")).join(" + ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          {ytLink ? (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-muted">Live chat linked{ytLink.display_name ? ` as ${ytLink.display_name}` : ""} · since {fmtDateTime(ytLink.linked_at)}</span>
+              <ActionButton action={unlinkYoutube} confirm="Unlink your YouTube channel from live chat?">Unlink chat</ActionButton>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-line p-4">
+              <div className="mb-2 text-sm font-semibold">Verify in live chat</div>
+              <YouTubeCode />
+              <p className="mt-2 text-xs text-dim">Also works from Discord: <code>/youtube verify</code>.</p>
+            </div>
+          )}
+        </div>
       </Panel>
 
       <Panel
