@@ -4,11 +4,18 @@ declare global {
   var __pavaniSql: ReturnType<typeof postgres> | undefined;
 }
 
+// Serverless (Vercel): many short-lived instances share Supabase's pooler, so keep each small.
+const serverless = !!process.env.VERCEL;
+
 /**
- * Supabase's *transaction* pooler (port 6543) breaks postgres.js's describe → bind round trip
- * for parametrised queries under concurrency: connections wedge in `ClientRead` and pages hang
- * for minutes. The *session* pooler (same host, port 5432) handles it correctly and supports
- * prepared statements, so a 6543 URL is switched to session mode unless DB_POOL_MODE=transaction.
+ * Supabase pooler, same host, two ports:
+ * - 6543 transaction mode: a Postgres backend is lent per transaction, so idle or frozen
+ *   serverless instances hold none. Prepared statements aren't allowed there (prepare:false).
+ * - 5432 session mode: one backend per client connection, capped at the project's pool_size (15).
+ *   Suspended Vercel instances keep those slots, which exhausts the pool (EMAXCONNSESSION).
+ *
+ * Vercel therefore uses transaction mode; a long-running server (local dev, the bot host) uses
+ * session mode with prepared statements. DB_POOL_MODE=session|transaction overrides either way.
  *
  * Use the pooler URL (…pooler.supabase.com) on Vercel: the direct db.<ref>.supabase.co host is
  * IPv6-only and Vercel functions can't reach it.
@@ -17,16 +24,11 @@ function resolveUrl() {
   const raw = process.env.DATABASE_URL;
   if (!raw) throw new Error("DATABASE_URL is not set");
   const url = new URL(raw);
-  const transaction = url.port === "6543";
-  if (transaction && process.env.DB_POOL_MODE !== "transaction") {
-    url.port = "5432";
-    return { url: url.toString(), prepare: true };
-  }
-  return { url: raw, prepare: !transaction };
+  if (!url.hostname.endsWith(".pooler.supabase.com")) return { url: raw, prepare: url.port !== "6543" };
+  const mode = process.env.DB_POOL_MODE || (serverless ? "transaction" : "session");
+  url.port = mode === "transaction" ? "6543" : "5432";
+  return { url: url.toString(), prepare: mode !== "transaction" };
 }
-
-// Serverless (Vercel): many short-lived instances share Supabase's pooler limit, so keep each small.
-const serverless = !!process.env.VERCEL;
 
 function create() {
   const { url, prepare } = resolveUrl();
