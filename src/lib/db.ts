@@ -30,14 +30,14 @@ function resolveUrl() {
   return { url: url.toString(), prepare: mode !== "transaction" };
 }
 
+const IDLE_S = serverless ? 5 : 20;
+
 function create() {
   const { url, prepare } = resolveUrl();
   return postgres(url, {
     prepare,
-    // Keep this small on Vercel: every instance's connections share the pooler's 15 backends, and a
-    // larger per-instance pool (tried: 10) starves them and makes pages hang.
     max: Number(process.env.DB_POOL_MAX) || (serverless ? 3 : 6),
-    idle_timeout: serverless ? 5 : 20,
+    idle_timeout: IDLE_S,
     connect_timeout: 10,
     connection: { search_path: "pavani,public" },
     onnotice: () => {},
@@ -45,6 +45,36 @@ function create() {
   });
 }
 
-export const sql = (globalThis.__pavaniSql ??= create());
+export type Sql = ReturnType<typeof postgres>;
 
-export type Sql = typeof sql;
+/**
+ * Vercel freezes an instance between requests. Timers don't run while frozen, so pooled sockets
+ * aren't closed by idle_timeout; the network drops them silently, and the next query written to
+ * one waits forever (the page never responds). So when an instance has been quiet for longer than
+ * idle_timeout, its connections should already be gone: treat any that are left as dead, start a
+ * fresh pool, and let the old one close in the background.
+ */
+function rotatingPool(): Sql {
+  let pool = create();
+  let lastUse = Date.now();
+  const current = () => {
+    const now = Date.now();
+    if (now - lastUse > IDLE_S * 1000) {
+      const old = pool;
+      pool = create();
+      void old.end({ timeout: 5 }).catch(() => {});
+    }
+    lastUse = now;
+    return pool;
+  };
+  return new Proxy(pool, {
+    apply: (_target, _this, args) => (current() as unknown as (...a: unknown[]) => unknown)(...args),
+    get: (_target, prop) => {
+      const p = current();
+      const v = Reflect.get(p, prop);
+      return typeof v === "function" ? v.bind(p) : v;
+    },
+  });
+}
+
+export const sql: Sql = (globalThis.__pavaniSql ??= serverless ? rotatingPool() : create());
