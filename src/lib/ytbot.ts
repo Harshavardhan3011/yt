@@ -29,7 +29,11 @@ export type YtBotConfig = {
   ai: {
     enabled: boolean; model: string; persona: string; extraRules: string; languages?: string[]; replyToGreetings: boolean; welcomeFirstTimers: boolean;
     answerQuestions: boolean; maxRepliesPerMinute: number; perUserCooldownSeconds: number; minGapSeconds: number; maxLength: number;
+    /** hard limits on real AI provider calls (cache / knowledge / local replies are free) */
+    aiPerMinute: number; aiPerHour: number; aiPerDay: number; dailyTokenBudget: number; contextMessages: number;
   };
+  /** YouTube channel IDs of other chat bots the manager never answers (Nightbot etc. are ignored by name) */
+  ignoreChannelIds?: string[];
   send: { minGapSeconds: number; maxPerMinute: number; maxPerStream: number; queueMax: number; staleSeconds: number };
   quota: {
     dailyBudget: number; reserveUnits: number; expectedStreamHours: number; minPollSeconds: number; maxPollSeconds: number; searchFallback: boolean;
@@ -72,6 +76,11 @@ export const DEFAULT_YTBOT: YtBotConfig = {
     perUserCooldownSeconds: 60,
     minGapSeconds: 12,
     maxLength: 150,
+    aiPerMinute: 2,
+    aiPerHour: 30,
+    aiPerDay: 200,
+    dailyTokenBudget: 30000,
+    contextMessages: 2,
   },
   send: { minGapSeconds: 4, maxPerMinute: 8, maxPerStream: 600, queueMax: 25, staleSeconds: 90 },
   quota: {
@@ -164,16 +173,59 @@ export type YtStatus = {
   counters: { processed: number; replies: number; commands: number; aiReplies: number; moderated: number };
   games: { rounds: { key: string; label: string; enabled: boolean }[]; active: { game: string; prompt: string; endsAt: string } | null };
   coins: { viewers: number; circulating: number; earned: number };
+  // ── newer bots (ytbot-1.0 + audit) — optional so older status rows still render ──
+  pause?: { kind: "manual" | "emergency"; by: string | null; at: string | null } | null;
+  quietReason?: string | null;
+  dryRunSource?: "env" | "dashboard" | null;
+  targetChannelId?: string | null;
+  configVersion?: string | null;
+  connection?: {
+    connectedAt: string | null; reconnects: number; lastReconnectReason: string | null; lastEndReason: string | null; lastApiOkAt: string | null;
+    lastMessageAt: string | null; lastReplyAt: string | null; consecutiveFailures: number; history: { at: string; event: string; detail: string }[];
+  };
+  sender?: { paused: boolean; pausedReason: string | null; counts: Record<string, number> };
+  aiBudget?: {
+    day: string; calls: number; tokens: number; lastHourCalls: number; exhausted: boolean; lastSkip: { at: string; reason: string } | null;
+    limits: { perMinute: number; perHour: number; perDay: number; dailyTokens: number };
+  };
 };
 
-/** Last status pushed by the bot + how old it is. Older than 90 s = bot offline. */
+/** The bot sends a heartbeat every 15 s; no heartbeat for 45 s = stale (shown as offline, never optimistic). */
+export const HEARTBEAT_STALE_SEC = 45;
+
+/** Last status pushed by the bot + how old it is. */
 export async function botStatus() {
   const rows = await sql<{ value: YtStatus; updated_at: Date }[]>`select value, updated_at from ytbot_state where key = 'status'`;
   const r = rows[0];
   if (!r) return { status: null, ageSec: null as number | null, online: false };
   const ageSec = Math.round((Date.now() - new Date(r.updated_at).getTime()) / 1000);
-  return { status: r.value, ageSec, online: ageSec < 90 };
+  return { status: r.value, ageSec, online: ageSec < HEARTBEAT_STALE_SEC };
 }
+
+/** Version of the saved bot settings (= when they were last changed); the bot echoes the version it applied. */
+export async function ytConfigVersion(): Promise<string> {
+  // settings + commands + timers: latest change time and row counts (a delete changes the count)
+  const [r] = await sql<{ s: Date | null; c: Date | null; t: Date | null; nc: number; nt: number }[]>`
+    select (select updated_at from settings where key = 'ytbot.config') as s,
+           (select max(updated_at) from ytbot_commands) as c, (select max(updated_at) from ytbot_timers) as t,
+           (select count(*)::int from ytbot_commands) as nc, (select count(*)::int from ytbot_timers) as nt`;
+  const latest = Math.max(...[r.s, r.c, r.t].map((d) => (d ? new Date(d).getTime() : 0)));
+  return `${new Date(latest).toISOString()}#c${r.nc}t${r.nt}`;
+}
+
+/** Why PG MANAGER is not replying (exact reason from the bot). */
+export const QUIET_LABELS: Record<string, string> = {
+  disabled: "Bot is disabled",
+  emergency_stop: "EMERGENCY STOP — nothing is posted, deleted or banned",
+  manual_pause: "Paused by staff",
+  mode_disabled: "Reply mode is “disabled”",
+  mode_silent: "Reply mode is “silent”",
+  mode_moderation: "Reply mode is “moderation only”",
+  quota_limited: "YouTube API quota limit reached",
+  authentication: "YouTube authentication needs attention",
+  send_queue_paused: "Send queue paused after an error",
+  waiting_for_live: "Waiting for PAVANI to go live",
+};
 
 /** Queue an admin action for the bot. */
 export async function queueAction(type: string, payload: Record<string, unknown>, userId: string | null, runAfter?: Date) {
@@ -185,10 +237,16 @@ export async function queueAction(type: string, payload: Record<string, unknown>
 
 export const STATE_LABELS: Record<string, { label: string; tone: "ok" | "bad" | "warn" | "fire" }> = {
   live: { label: "Connected to live chat", tone: "ok" },
+  connecting: { label: "Connecting to live chat", tone: "warn" },
+  reconnecting: { label: "Reconnecting (temporary error)", tone: "warn" },
   offline: { label: "Waiting for a live stream", tone: "warn" },
+  stream_ended: { label: "Stream ended — waiting for the next one", tone: "warn" },
+  chat_unavailable: { label: "Live chat unavailable", tone: "bad" },
+  standby: { label: "Standby — another bot instance is active", tone: "warn" },
   disabled: { label: "Disabled", tone: "warn" },
   stopped: { label: "Stopped", tone: "bad" },
   missing_credentials: { label: "Missing YouTube chat credentials", tone: "bad" },
+  auth_required: { label: "Re-authorization required", tone: "bad" },
   auth_error: { label: "YouTube auth error", tone: "bad" },
   identity_mismatch: { label: "Token belongs to the wrong channel", tone: "bad" },
   quota_exhausted: { label: "Daily quota budget used", tone: "bad" },

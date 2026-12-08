@@ -6,7 +6,7 @@ import { getSettings } from "@/lib/settings";
 import { getChannel, listVideos, upcomingStreams } from "@/lib/youtube";
 import { siteUrl } from "@/lib/utils";
 import { normalizeSocial } from "@/lib/social";
-import { REPLY_MODES, getYtConfig, saveYtConfig, setYtState, getYtState } from "@/lib/ytbot";
+import { REPLY_MODES, getYtConfig, saveYtConfig, setYtState, getYtState, ytConfigVersion } from "@/lib/ytbot";
 import { botStreams } from "@/lib/ytowner";
 
 export const dynamic = "force-dynamic";
@@ -38,14 +38,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
   const [route] = (await ctx.params).path;
 
   if (route === "config") {
-    const [config, commands, timers] = await Promise.all([
+    const [config, commands, timers, version] = await Promise.all([
       getYtConfig(),
       sql<{ name: string; aliases: string[]; type: string; builtin: string | null; response: string; description: string; permission: string; user_cooldown: number; global_cooldown: number; cost: number; enabled: boolean }[]>`
         select name, aliases, type, builtin, response, description, permission, user_cooldown, global_cooldown, cost, enabled from ytbot_commands order by name`,
       sql<{ id: string; name: string; messages: string[]; interval_minutes: number; min_chat_lines: number; enabled: boolean }[]>`
         select id, name, messages, interval_minutes, min_chat_lines, enabled from ytbot_timers order by sort, name`,
+      ytConfigVersion(),
     ]);
     return json({
+      version, // the bot echoes the version it applied → dashboard shows "applied" only after the bot confirms
       config,
       commands: commands.map((c) => ({ name: c.name, aliases: c.aliases, type: c.type, builtin: c.builtin, response: c.response, description: c.description, permission: c.permission, userCooldown: c.user_cooldown, globalCooldown: c.global_cooldown, cost: c.cost, enabled: c.enabled })),
       timers: timers.map((t) => ({ id: t.id, name: t.name, messages: t.messages, intervalMinutes: t.interval_minutes, minChatLines: t.min_chat_lines, enabled: t.enabled })),

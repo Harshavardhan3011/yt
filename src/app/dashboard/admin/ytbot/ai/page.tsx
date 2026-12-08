@@ -59,10 +59,20 @@ export default async function YtBotAi({ searchParams }: { searchParams: Promise<
               </Field>
             </div>
             <div className="grid gap-4 sm:grid-cols-4">
-              <NumberField name="maxRepliesPerMinute" label="Max AI replies / min" value={ai.maxRepliesPerMinute} min={0} max={20} />
+              <NumberField name="maxRepliesPerMinute" label="Max replies to questions / min" value={ai.maxRepliesPerMinute} min={0} max={20} hint="Local + AI answers." />
               <NumberField name="minGapSeconds" label="Min gap between AI replies (s)" value={ai.minGapSeconds} min={0} max={600} />
               <NumberField name="perUserCooldownSeconds" label="Per-viewer cooldown (s)" value={Math.max(60, ai.perUserCooldownSeconds)} min={60} max={3600} />
               <NumberField name="maxLength" label="Max reply length" value={Math.min(150, ai.maxLength)} min={40} max={150} hint="PG MANAGER cap is 150 chars." />
+            </div>
+            <div>
+              <p className="mb-2 text-sm font-semibold">AI budget (real provider calls only — cached, knowledge and local replies are free)</p>
+              <div className="grid gap-4 sm:grid-cols-5">
+                <NumberField name="aiPerMinute" label="AI calls / min" value={ai.aiPerMinute ?? 2} min={0} max={10} />
+                <NumberField name="aiPerHour" label="AI calls / hour" value={ai.aiPerHour ?? 30} min={0} max={300} />
+                <NumberField name="aiPerDay" label="AI calls / day" value={ai.aiPerDay ?? 200} min={0} max={2000} />
+                <NumberField name="dailyTokenBudget" label="Tokens / day" value={ai.dailyTokenBudget ?? 30000} min={0} max={1000000} hint="Input ≤ 500 + output ≤ 60 per call." />
+                <NumberField name="contextMessages" label="Context lines" value={ai.contextMessages ?? 2} min={0} max={2} />
+              </div>
             </div>
             <p className="text-xs text-muted">Languages: replies follow the viewer — Telugu script, Tenglish, English, Hindi or Hinglish — detected per message.</p>
           </fieldset>

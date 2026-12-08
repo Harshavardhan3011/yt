@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import { actor, DENIED, fail, ok, type R } from "@/lib/action";
 import { audit, rateLimit } from "@/lib/audit";
 import { can, getSession } from "@/lib/auth/session";
-import { BUILTINS, CHANCE_COMMANDS, FUN_COMMANDS, REPLY_MODES, ROUND_GAMES, getYtConfig, queueAction, saveYtConfig } from "@/lib/ytbot";
+import { BUILTINS, CHANCE_COMMANDS, FUN_COMMANDS, REPLY_MODES, ROUND_GAMES, botStatus, getYtConfig, queueAction, saveYtConfig } from "@/lib/ytbot";
 import { clearOwnerToken } from "@/lib/ytowner";
 
 /* ───────── form helpers ───────── */
@@ -48,7 +48,14 @@ export async function setMode(_: R, f: FormData): Promise<R> {
   if (!REPLY_MODES.some((m) => m.key === mode)) return fail("Unknown mode.");
   await saveYtConfig({ mode });
   await audit(u.id, "ytbot.mode", mode);
-  return ok(`Mode: ${mode}.`);
+  // Choosing a talking mode is an explicit "go": also lift a MANUAL pause (an emergency stop stays until lifted on purpose).
+  const { status } = await botStatus();
+  if (["smart", "mention", "commands"].includes(mode) && status?.paused && status.pause?.kind !== "emergency") {
+    await queueAction("resume", {}, u.id);
+    await audit(u.id, "ytbot.resume", "bot", { via: "mode" });
+    return ok(`Mode: ${mode}. Replies were paused — resumed too.`);
+  }
+  return ok(status?.pause?.kind === "emergency" ? `Mode: ${mode}. Emergency stop is still active.` : `Mode: ${mode}.`);
 }
 
 export async function setEnabled(_: R, f: FormData): Promise<R> {
@@ -96,10 +103,20 @@ export async function saveBridge(_: R, f: FormData): Promise<R> {
 
 export async function botControl(_: R, f: FormData): Promise<R> {
   const op = s(f, "op");
-  const perm = op === "test" ? ["ytbot.view", "ytbot.manage"] : op === "pause" || op === "resume" ? ["ytbot.security", "ytbot.moderate"] : "ytbot.security";
+  const perm = op === "test" ? ["ytbot.view", "ytbot.manage"] : ["pause", "resume", "refresh_live"].includes(op) ? ["ytbot.security", "ytbot.moderate"] : "ytbot.security";
   const u = await actor(perm);
   if (!u) return DENIED;
-  if (!["reconnect", "reload", "pause", "resume", "set_video", "test", "prune", "verify_identity"].includes(op)) return fail("Unknown action.");
+  if (!["reconnect", "reload", "pause", "resume", "set_video", "test", "prune", "verify_identity", "emergency_stop", "dry_run_on", "dry_run_off", "refresh_live"].includes(op)) return fail("Unknown action.");
+  if (op === "resume") {
+    // only Owner/security staff may lift an emergency stop
+    const { status } = await botStatus();
+    if (status?.pause?.kind === "emergency" && !can(u, "ytbot.security")) return fail("Only the Owner can lift an emergency stop.");
+  }
+  if (op === "dry_run_on" || op === "dry_run_off") {
+    const id = await queueAction("dry_run", { on: op === "dry_run_on" }, u.id);
+    await audit(u.id, "ytbot.dry_run", op === "dry_run_on" ? "on" : "off");
+    return ok(op === "dry_run_on" ? "Dry run ON — the bot simulates sends, deletes and bans." : "Dry run OFF — the bot posts for real.", { actionId: id });
+  }
   const payload: Record<string, unknown> = {};
   if (op === "set_video") {
     const id = s(f, "videoId", 20);
@@ -118,7 +135,9 @@ export async function botControl(_: R, f: FormData): Promise<R> {
       ? "Test queued — the result appears below within a few seconds."
       : op === "verify_identity"
         ? "Identity check queued — refresh in a few seconds."
-        : "Sent to the bot.",
+        : op === "emergency_stop"
+          ? "Emergency stop sent — nothing will be posted, deleted or banned until you resume."
+          : "Sent to the bot — the status updates once the bot confirms.",
     { actionId: id },
   );
 }
@@ -172,6 +191,8 @@ export async function saveAi(_: R, f: FormData): Promise<R> {
       replyToGreetings: on(f, "replyToGreetings"), welcomeFirstTimers: on(f, "welcomeFirstTimers"), answerQuestions: on(f, "answerQuestions"),
       maxRepliesPerMinute: n(f, "maxRepliesPerMinute", 0, 20, 4), perUserCooldownSeconds: n(f, "perUserCooldownSeconds", 60, 3600, 60),
       minGapSeconds: n(f, "minGapSeconds", 0, 600, 12), maxLength: n(f, "maxLength", 40, 150, 150),
+      aiPerMinute: n(f, "aiPerMinute", 0, 10, 2), aiPerHour: n(f, "aiPerHour", 0, 300, 30), aiPerDay: n(f, "aiPerDay", 0, 2000, 200),
+      dailyTokenBudget: n(f, "dailyTokenBudget", 0, 1_000_000, 30000), contextMessages: n(f, "contextMessages", 0, 2, 2),
     },
   });
   await audit(u.id, "ytbot.settings", "ai");
