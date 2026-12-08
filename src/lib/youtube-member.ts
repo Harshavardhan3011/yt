@@ -217,6 +217,7 @@ export async function saveMemberYoutubeConnection(opts: {
       ? existing.encrypted_refresh_token
       : null;
 
+  try {
   await sql`
     insert into youtube_connections (
       user_id, channel_id, channel_title, channel_handle, channel_url, avatar_url,
@@ -241,7 +242,12 @@ export async function saveMemberYoutubeConnection(opts: {
       video_count = excluded.video_count,
       status = 'connected',
       last_error = null,
-      encrypted_refresh_token = coalesce(excluded.encrypted_refresh_token, youtube_connections.encrypted_refresh_token),
+      -- keep a working refresh token when Google omits a new one, but never carry it over to a different channel
+      encrypted_refresh_token = case
+        when youtube_connections.channel_id = excluded.channel_id
+          then coalesce(excluded.encrypted_refresh_token, youtube_connections.encrypted_refresh_token)
+        else excluded.encrypted_refresh_token
+      end,
       scopes = excluded.scopes,
       connected_at = case
         when youtube_connections.channel_id = excluded.channel_id then youtube_connections.connected_at
@@ -249,6 +255,11 @@ export async function saveMemberYoutubeConnection(opts: {
       end,
       last_synced_at = now(),
       updated_at = now()`;
+  } catch (e) {
+    // Two accounts racing for the same channel: the unique(channel_id) constraint decides — never a duplicate.
+    if ((e as { code?: string }).code === "23505") return { ok: false, error: "channel_taken" };
+    throw e;
+  }
 
   // Google-verified ownership also counts for live chat (!vote, coins, membership) — but never
   // overwrites a live-chat link the user (or another user) already has.

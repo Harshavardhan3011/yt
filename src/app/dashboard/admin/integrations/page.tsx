@@ -7,6 +7,8 @@ import { DashHeader, Panel } from "@/components/dash/ui";
 import { ActionButton } from "@/components/dash/form";
 import { runLiveCheck, syncYoutubeNow } from "@/app/actions/admin";
 import { fmtDateTime, timeAgo } from "@/lib/utils";
+import { redirectUri } from "@/lib/auth/oauth";
+import { canonicalSiteOrigin } from "@/lib/auth/cookie";
 
 type Health = { ok?: boolean; at?: string; error?: string | null; [k: string]: unknown };
 
@@ -34,7 +36,8 @@ export default async function IntegrationsPage() {
     { name: "Web Push (VAPID)", configured: set("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "NEXT_PUBLIC_VAPID_PUBLIC_KEY"), ok: h("push")?.ok ?? null, detail: h("push")?.at ? `Last batch ${timeAgo(h("push")!.at!)}: ${h("push")!.sent ?? 0} sent, ${h("push")!.failed ?? 0} failed` : "No pushes sent yet" },
     { name: "Bujjiii Discord bot", configured: set("BOT_API_SECRET"), ok: bot ? botAlive : null, detail: bot?.at ? `${botAlive ? "Online" : "Offline"} · last heartbeat ${timeAgo(bot.at)}${bot.guilds ? ` · ${bot.guilds} server(s)` : ""}` : "Bot hasn't connected yet" },
     { name: "Google sign-in", configured: isFirebaseConfigured(), ok: null, detail: `Firebase Auth (${process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "not set"})` },
-    { name: "Discord sign-in", configured: set("DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"), ok: null, detail: "Redirect URI: /api/auth/discord/callback" },
+    { name: "Google OAuth (YouTube linking)", configured: set("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"), ok: null, detail: `Authorized redirect URI in Google Cloud Console: ${redirectUri("google", canonicalSiteOrigin())}` },
+    { name: "Discord sign-in", configured: set("DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"), ok: null, detail: `Redirect URI: ${redirectUri("discord", canonicalSiteOrigin())}` },
     { name: "Media storage (Supabase)", configured: set("NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY"), ok: null, detail: "Public bucket pavani-media" },
     { name: "Free Fire UID API", configured: set("FREEFIRE_API_KEY", "FREEFIRE_API_URL"), ok: null, detail: set("FREEFIRE_API_KEY") && !set("FREEFIRE_API_URL") ? "FREEFIRE_API_KEY set — add FREEFIRE_API_URL in .env" : "Player lookup + guild roster check (/verify-uid)" },
     { name: "Background jobs", configured: process.env.ENABLE_BACKGROUND_JOBS !== "false" || set("CRON_SECRET"), ok: h("jobs")?.ok ?? (live ? true : null), detail: process.env.ENABLE_BACKGROUND_JOBS === "false" ? "External cron → /api/cron/tick" : "In-process scheduler" },
@@ -56,7 +59,7 @@ export default async function IntegrationsPage() {
                 <Icon className={`size-5 ${tone}`} />
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold">{r.name}</div>
-                  <div className="truncate text-xs text-muted">{r.detail}</div>
+                  <div className="break-words text-xs text-muted">{r.detail}</div>
                 </div>
                 <span className={r.configured ? "chip chip-ok" : "chip chip-bad"}>{r.configured ? "configured" : "missing"}</span>
               </li>
