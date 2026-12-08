@@ -7,12 +7,13 @@ import { getChannel, listVideos, upcomingStreams } from "@/lib/youtube";
 import { siteUrl } from "@/lib/utils";
 import { normalizeSocial } from "@/lib/social";
 import { REPLY_MODES, getYtConfig, saveYtConfig, setYtState, getYtState } from "@/lib/ytbot";
+import { botStreams } from "@/lib/ytowner";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Private API for the Bujjiii YouTube chat bot (Bearer BOT_API_SECRET, same as /api/bot/*).
- *   GET  config | knowledge | poll
+ *   GET  config | knowledge | poll | streams
  *   POST sync | actions/claim | actions/ack | config | link | vote
  * Only PUBLIC website data is exposed in `knowledge`. Viewer messages can never change settings:
  * POST config is only used by staff-gated Discord /ytbot and only accepts enabled/mode.
@@ -77,6 +78,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
       uid,
       facts,
     });
+  }
+
+  if (route === "streams") {
+    // bot-only: includes the owner's unlisted / scheduled broadcasts. Never exposed on public pages.
+    return json(await botStreams());
   }
 
   if (route === "poll") {

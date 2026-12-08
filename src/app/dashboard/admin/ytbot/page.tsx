@@ -3,7 +3,7 @@ import { requirePerm, can } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
 import { DashHeader, Panel, Stat, EmptyNote, StatusChip } from "@/components/dash/ui";
 import { ActionButton, ActionForm, Field } from "@/components/dash/form";
-import { botControl, setEnabled, setMode } from "@/app/actions/ytbot";
+import { botControl, joinStream, setEnabled, setMode } from "@/app/actions/ytbot";
 import { REPLY_MODES, STATE_LABELS, botStatus, getYtConfig } from "@/lib/ytbot";
 import { compact, timeAgo } from "@/lib/utils";
 import { ANY_YTBOT, YtTabs, fmtIst } from "./_ui";
@@ -97,6 +97,15 @@ export default async function YtBotOverview() {
               {security ? <ActionButton action={botControl} fields={{ op: "reconnect" }}>Reconnect</ActionButton> : null}
               {security ? <ActionButton action={botControl} fields={{ op: "reload" }}>Reload settings</ActionButton> : null}
               {st?.paused ? <ActionButton action={botControl} fields={{ op: "resume" }}>Resume replies</ActionButton> : <ActionButton action={botControl} fields={{ op: "pause" }} confirm="Pause all bot replies? Moderation keeps running.">Pause replies</ActionButton>}
+            </div>
+          ) : null}
+          {security || can(user, "ytbot.moderate") ? (
+            <div className="mt-5 border-t border-line pt-4">
+              <ActionForm action={joinStream} submit="Join" submitClass="btn btn-fire btn-sm">
+                <Field label="Join a stream" hint="Paste the live link — public, unlisted or scheduled. Leave empty and press Join to go back to automatic detection.">
+                  <input name="link" maxLength={300} placeholder="https://youtube.com/live/… or youtu.be/…" className="input font-mono text-xs" />
+                </Field>
+              </ActionForm>
             </div>
           ) : null}
         </Panel>

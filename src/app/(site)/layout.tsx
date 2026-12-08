@@ -31,7 +31,14 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
           <div className="eyebrow">Maintenance</div>
           <h1 className="h-display mt-3 text-5xl text-fire">Back soon</h1>
           <p className="mt-4 text-muted">The website is being upgraded. Catch the latest on YouTube meanwhile.</p>
-          <a className="btn btn-fire mt-6" href={social.youtube ?? "https://www.youtube.com/@PAVANI_GAMING"} target="_blank" rel="noopener noreferrer">Open YouTube</a>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <a className="btn btn-fire" href={social.youtube ?? "https://www.youtube.com/@PAVANI_GAMING"} target="_blank" rel="noopener noreferrer">Open YouTube</a>
+            {session ? (
+              <a className="btn btn-ghost" href="/dashboard">Dashboard</a>
+            ) : (
+              <a className="btn btn-ghost" href="/login">Staff sign in</a>
+            )}
+          </div>
         </div>
       </main>
     );

@@ -39,8 +39,80 @@ export async function staffAccountForDiscord(discordId: string, profile: { name:
     // Link the first listed Discord account; extra ones keep working through the map.
     await sql`update users set discord_id = ${discordId}, discord_username = ${profile.username ?? profile.name}
               where id = ${u.id} and discord_id is null`;
+  } else if (holder.id !== u.id) {
+    await reclaimStaffDiscord(discordId, u.id, profile.username ?? profile.name);
   }
   return u;
+}
+
+// accounts holding one of these are never stripped of their Discord link
+const PROTECTED_ROLES = ["owner", "super_admin", "admin", "guild_leader", "co_leader", "moderator", "team_manager"];
+// who may use the Discord bot's admin tools (/setup, /ytbot, owner dashboard)
+const BOT_ADMIN_ROLES = ["owner", "super_admin", "admin"];
+
+/**
+ * A listed staff Discord ID is held by some other account â€” typically a plain fan account that an
+ * earlier Discord sign-in created before the ID was listed. Move the Discord link to the staff
+ * account so role sync, /guild profile and the bot see the right person. Nothing is deleted: the
+ * other account stays as it was, just without this Discord link. Never takes it from another staff account.
+ */
+export async function reclaimStaffDiscord(discordId: string, staffUserId: string, username: string | null) {
+  const holder = (await sql<{ id: string; staff: boolean }[]>`
+    select u.id, exists(select 1 from user_roles ur where ur.user_id = u.id and ur.role_key = any(${PROTECTED_ROLES})) as staff
+    from users u where u.discord_id = ${discordId}`)[0];
+  if (!holder || holder.id === staffUserId || holder.staff) return false;
+  const moved = await sql.begin(async (tx) => {
+    await tx`update users set discord_id = null, discord_username = null, updated_at = now() where id = ${holder.id} and discord_id = ${discordId}`;
+    return tx`update users set discord_id = ${discordId}, discord_username = ${username}, updated_at = now()
+              where id = ${staffUserId} and discord_id is null returning id`;
+  });
+  await audit(staffUserId, "auth.discord_reclaimed", holder.id, { discordId, linked: moved.length > 0 });
+  return true;
+}
+
+/** The website account a Discord ID belongs to: the staff map first, then the account linked to it. */
+export async function userIdForDiscord(discordId: string): Promise<string | null> {
+  const map = await getKv<Record<string, string>>("access.discord").catch(() => null);
+  const email = map && typeof map === "object" ? map[discordId]?.trim().toLowerCase() : null;
+  if (email) {
+    const staff = (await sql<{ id: string }[]>`select id from users where lower(email) = ${email} and status = 'active'`)[0];
+    if (staff) return staff.id;
+  }
+  return (await sql<{ id: string }[]>`select id from users where discord_id = ${discordId}`)[0]?.id ?? null;
+}
+
+/**
+ * Discord IDs that may use the bot's admin tools: every ID in the staff map plus staff accounts with
+ * a linked Discord, with their website roles (only staff roles are returned â€” no emails, nothing else).
+ */
+export async function staffDiscordIds(): Promise<{ id: string; roles: string[] }[]> {
+  const [map, grants] = await Promise.all([
+    getKv<Record<string, string>>("access.discord").catch(() => null),
+    getKv<Record<string, string | string[]>>("access.grants").catch(() => null),
+  ]);
+  const out = new Map<string, Set<string>>();
+  const add = (id: string, roles: string[]) => {
+    if (!/^\d{17,22}$/.test(id)) return;
+    const set = out.get(id) ?? new Set<string>();
+    for (const r of roles) if (BOT_ADMIN_ROLES.includes(r)) set.add(r);
+    if (set.size) out.set(id, set);
+  };
+  const emails = map && typeof map === "object" ? Object.values(map).map((e) => String(e).trim().toLowerCase()) : [];
+  const byEmail = emails.length
+    ? await sql<{ email: string; roles: string[] }[]>`
+        select lower(u.email) as email, coalesce(array_agg(ur.role_key) filter (where ur.role_key is not null), '{}') as roles
+        from users u left join user_roles ur on ur.user_id = u.id where lower(u.email) = any(${emails}) and u.status = 'active' group by u.id`
+    : [];
+  for (const [id, email] of Object.entries(map ?? {})) {
+    const e = String(email).trim().toLowerCase();
+    const granted = grants?.[e] ?? Object.entries(grants ?? {}).find(([k]) => k.toLowerCase() === e)?.[1];
+    add(id, [...(byEmail.find((b) => b.email === e)?.roles ?? []), ...(Array.isArray(granted) ? granted : granted ? [granted] : [])]);
+  }
+  const linked = await sql<{ discord_id: string; roles: string[] }[]>`
+    select u.discord_id, array_agg(ur.role_key) as roles from users u join user_roles ur on ur.user_id = u.id
+    where u.discord_id is not null and u.status = 'active' and ur.role_key = any(${BOT_ADMIN_ROLES}) group by u.id`;
+  for (const l of linked) add(l.discord_id, l.roles);
+  return [...out.entries()].map(([id, roles]) => ({ id, roles: [...roles] }));
 }
 
 export async function applyAccessGrants(userId: string) {

@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
 import { fetchProfile, isProvider, type OAuthProfile, type Provider } from "@/lib/auth/oauth";
 import { decrypt, safeEqual } from "@/lib/auth/crypto";
-import { createSession, getRawSession } from "@/lib/auth/session";
+import { can, createSession, getRawSession, getSession } from "@/lib/auth/session";
+import { exchangeOwnerCode, saveOwnerToken } from "@/lib/ytowner";
 import { audit } from "@/lib/audit";
 import { staffAccountForDiscord } from "@/lib/auth/access";
 
@@ -28,7 +29,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   const raw = jar.get("pg_oauth")?.value;
   jar.delete("pg_oauth");
 
-  let st: { state: string; provider: string; mode: "login" | "link"; next: string; redirect?: string };
+  let st: { state: string; provider: string; mode: "login" | "link" | "ytowner"; next: string; redirect?: string };
   try {
     st = JSON.parse(decrypt(raw ?? ""));
   } catch {
@@ -37,6 +38,26 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   const returned = url.searchParams.get("state") ?? "";
   if (!returned || st.provider !== provider || !safeEqual(st.state, returned)) redirect("/login?error=oauth_state");
   const code = url.searchParams.get("code");
+
+  // ── connect PAVANI's YouTube channel for the chat bot (Owner / Super Admin only) ──
+  if (st.mode === "ytowner") {
+    const back = "/dashboard/admin/ytbot/settings";
+    const s = await getSession();
+    if (!s || !can(s.user, "ytbot.security")) redirect("/login");
+    if (!code || provider !== "google") redirect(`${back}?owner=cancelled`);
+    let result: Awaited<ReturnType<typeof exchangeOwnerCode>>;
+    try {
+      result = await exchangeOwnerCode(code, st.redirect ?? "");
+    } catch (e) {
+      console.error("[ytowner]", (e as Error).message);
+      redirect(`${back}?owner=failed`);
+    }
+    const expected = process.env.YOUTUBE_CHANNEL_ID || process.env.YOUTUBE_CHAT_CHANNEL_ID || "";
+    if (expected && result.channel.id !== expected) redirect(`${back}?owner=wrong_channel`);
+    await saveOwnerToken(result.refreshToken, result.channel, s.user.id);
+    await audit(s.user.id, "ytbot.owner_connect", result.channel.id, { title: result.channel.title });
+    redirect(`${back}?owner=connected`);
+  }
   if (!code) redirect(st.mode === "link" ? "/dashboard/security?error=cancelled" : "/login?error=oauth");
 
   let prof: OAuthProfile;
@@ -67,6 +88,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
       await linkFields(provider, prof, u.id);
       await sql`update users set email_verified_at = coalesce(email_verified_at, now()) where id = ${u.id}`;
       await audit(u.id, `auth.link_${provider}`, null, { via: "email_match" });
+    }
+  }
+  if (!u) {
+    // Already signed in on this browser (e.g. with Google) and this Discord/Google account is new:
+    // attach it to that account instead of creating a second, role-less account.
+    const cur = await getRawSession();
+    if (cur && !(cur.user.totp_enabled && !cur.mfaPassed)) {
+      await linkFields(provider, prof, cur.user.id);
+      await audit(cur.user.id, `auth.link_${provider}`, null, { via: "signed_in_login" });
+      u = (await sql<UserRow[]>`select id, status, totp_enabled, must_change_password from users where id = ${cur.user.id}`)[0];
     }
   }
   if (!u) {

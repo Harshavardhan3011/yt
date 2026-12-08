@@ -6,6 +6,7 @@ import { GUILD_ROLE_KEYS, guildCounts, playerStats, pollsFor, teamStats, comingS
 import { PREF_KEYS } from "@/lib/notify";
 import { siteUrl } from "@/lib/utils";
 import { normalizeSocial } from "@/lib/social";
+import { staffDiscordIds, userIdForDiscord } from "@/lib/auth/access";
 
 export const dynamic = "force-dynamic";
 
@@ -21,10 +22,14 @@ function authorized(req: Request) {
 }
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
+/** Website account for a Discord ID — the staff map (access.discord) wins over a stale link. */
 async function rolesForDiscord(discordId: string) {
+  if (!/^\d{17,22}$/.test(discordId)) return null;
+  const id = await userIdForDiscord(discordId);
+  if (!id) return null;
   const u = (await sql<{ id: string; display_name: string; status: string; roles: string[] }[]>`
     select u.id, u.display_name, u.status, coalesce(array_agg(ur.role_key) filter (where ur.role_key is not null), '{}') as roles
-    from users u left join user_roles ur on ur.user_id = u.id where u.discord_id = ${discordId} group by u.id`)[0];
+    from users u left join user_roles ur on ur.user_id = u.id where u.id = ${id} group by u.id`)[0];
   return u ?? null;
 }
 
@@ -37,7 +42,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
     case "config": {
       const { features, discord, social, guild } = await getSettings(["features", "discord", "social", "guild"]);
       const links = normalizeSocial(social as Record<string, unknown>);
-      return json({ enabled: features.discord, site: siteUrl(), discord, social: { ...links, website: links.website || siteUrl() }, guildName: guild.name, features: { polls: features.polls, giveaways: features.giveaways, tournaments: features.tournaments, scrims: features.scrims, recruitment: features.recruitment } });
+      // `staff`: Discord IDs allowed to use the bot's admin tools (IDs + staff role keys only — no emails)
+      const staff = await staffDiscordIds().catch(() => null);
+      return json({ enabled: features.discord, site: siteUrl(), discord, social: { ...links, website: links.website || siteUrl() }, guildName: guild.name, features: { polls: features.polls, giveaways: features.giveaways, tournaments: features.tournaments, scrims: features.scrims, recruitment: features.recruitment }, ...(staff ? { staff } : {}) });
     }
     case "stats": {
       const [ch, live, counts] = await Promise.all([getChannel(), getLiveState(), guildCounts()]);

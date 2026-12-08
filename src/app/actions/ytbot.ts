@@ -5,6 +5,7 @@ import { actor, DENIED, fail, ok, type R } from "@/lib/action";
 import { audit, rateLimit } from "@/lib/audit";
 import { can, getSession } from "@/lib/auth/session";
 import { BUILTINS, CHANCE_COMMANDS, FUN_COMMANDS, REPLY_MODES, ROUND_GAMES, getYtConfig, queueAction, saveYtConfig } from "@/lib/ytbot";
+import { clearOwnerToken } from "@/lib/ytowner";
 
 /* ───────── form helpers ───────── */
 const s = (f: FormData, k: string, max = 500) => String(f.get(k) ?? "").trim().slice(0, max);
@@ -25,8 +26,9 @@ export async function saveGeneral(_: R, f: FormData): Promise<R> {
   if (!REPLY_MODES.some((m) => m.key === mode)) return fail("Pick a reply mode.");
   const prefix = s(f, "prefix", 1) || "!";
   if (!/^[!#$?.~]$/.test(prefix)) return fail("Prefix must be one of ! # $ ? . ~");
-  const manualVideoId = s(f, "manualVideoId", 20);
-  if (manualVideoId && !/^[\w-]{11}$/.test(manualVideoId)) return fail("Manual video ID must be the 11-character YouTube video ID.");
+  const rawVideo = s(f, "manualVideoId", 300);
+  const manualVideoId = rawVideo ? await parseVideoId(rawVideo) : "";
+  if (manualVideoId === null) return fail("Forced live video must be a YouTube live link or the 11-character video ID.");
   const admins = lines(f, "admins", 30, 30);
   const bad = admins.find((a) => !CHANNEL.test(a));
   if (bad) return fail(`"${bad}" is not a YouTube channel ID (UC…).`);
@@ -119,6 +121,42 @@ export async function botControl(_: R, f: FormData): Promise<R> {
         : "Sent to the bot.",
     { actionId: id },
   );
+}
+
+/** Accepts a YouTube watch / live / youtu.be / Studio link or a bare 11-character video ID. */
+export async function parseVideoId(input: string): Promise<string | null> {
+  const v = input.trim();
+  if (/^[\w-]{11}$/.test(v)) return v;
+  try {
+    const u = new URL(v.startsWith("http") ? v : `https://${v}`);
+    if (!/(^|\.)(youtube\.com|youtu\.be)$/.test(u.hostname)) return null;
+    const q = u.searchParams.get("v");
+    if (q && /^[\w-]{11}$/.test(q)) return q;
+    const m = u.pathname.match(/(?:^\/|\/(?:live|shorts|embed|video|v)\/)([\w-]{11})(?:\/|$)/);
+    return m ? m[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Join a specific stream now (unlisted, scheduled or anything detection missed). Empty = back to auto-detect. */
+export async function joinStream(_: R, f: FormData): Promise<R> {
+  const u = await actor(["ytbot.security", "ytbot.moderate"]);
+  if (!u) return DENIED;
+  const raw = s(f, "link", 300);
+  const videoId = raw ? await parseVideoId(raw) : "";
+  if (raw && !videoId) return fail("Paste a YouTube live link (youtube.com/live/…, youtu.be/…, watch?v=…) or the 11-character video ID.");
+  await queueAction("set_video", { videoId }, u.id);
+  await audit(u.id, "ytbot.set_video", "bot", { videoId });
+  return ok(videoId ? "Sent — the bot joins that live chat within a few seconds (works for unlisted and scheduled streams too)." : "Back to automatic stream detection.");
+}
+
+export async function disconnectOwner(_: R): Promise<R> {
+  const u = await actor("ytbot.security");
+  if (!u) return DENIED;
+  await clearOwnerToken();
+  await audit(u.id, "ytbot.owner_disconnect", "youtube");
+  return ok("YouTube channel disconnected and the token revoked.");
 }
 
 /* ───────── AI + knowledge ───────── */

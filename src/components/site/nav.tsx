@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
-import { ArrowUpRight, Bell, LayoutDashboard, Menu, X } from "lucide-react";
+import { ArrowUpRight, Bell, LayoutDashboard, LogIn, Menu, X } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 import { SocialLinks, type SocialEntry } from "@/components/site/social-links";
@@ -120,13 +120,13 @@ export function SiteNav({
                   <Bell className="size-[18px]" />
                   {unread > 0 ? <span className="absolute right-0.5 top-0.5 grid min-w-[18px] place-items-center rounded-full bg-blaze px-1 text-[10px] font-bold text-white">{unread > 99 ? "99+" : unread}</span> : null}
                 </Link>
-                <Link href="/dashboard" className="btn btn-solid btn-sm ml-1 hidden sm:inline-flex">
-                  <LayoutDashboard className="size-4" /> Dashboard
+                <Link href="/dashboard" className="btn btn-solid btn-sm ml-1" aria-label="Dashboard">
+                  <LayoutDashboard className="size-4" /> <span className="hidden sm:inline">Dashboard</span>
                 </Link>
               </>
             ) : (
-              <Link href="/login" className="btn btn-solid btn-sm ml-1 hidden sm:inline-flex">
-                Sign in
+              <Link href="/login" className="btn btn-solid btn-sm ml-1">
+                <LogIn className="size-4" /> Sign in
               </Link>
             )}
             <button

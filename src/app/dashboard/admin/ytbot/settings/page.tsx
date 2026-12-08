@@ -2,7 +2,8 @@ import { requirePerm, can } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
 import { DashHeader, Panel } from "@/components/dash/ui";
 import { ActionButton, ActionForm, Field } from "@/components/dash/form";
-import { botControl, saveBridge, saveGeneral, saveLimits } from "@/app/actions/ytbot";
+import { botControl, disconnectOwner, saveBridge, saveGeneral, saveLimits } from "@/app/actions/ytbot";
+import { ownerStatus } from "@/lib/ytowner";
 import { REPLY_MODES, botStatus, getYtConfig } from "@/lib/ytbot";
 import { ANY_YTBOT, Check, NumberField, ReadOnly, YtTabs } from "../_ui";
 
@@ -16,13 +17,24 @@ const CREDS: [string, string][] = [
   ["YOUTUBE_CHAT_BOT_CHANNEL_ID", "Bot account's channel ID — must match the refresh token"],
 ];
 
-export default async function YtBotSettings() {
+const OWNER_MSG: Record<string, { tone: "ok" | "bad"; text: string }> = {
+  connected: { tone: "ok", text: "YouTube channel connected. The bot now also finds unlisted and scheduled streams." },
+  cancelled: { tone: "bad", text: "Connection cancelled." },
+  failed: { tone: "bad", text: "Google sign-in failed. Make sure you approve the YouTube permission, then try again." },
+  wrong_channel: { tone: "bad", text: "That Google account is not the PAVANI GAMING channel. Sign in with the channel owner's account." },
+  unavailable: { tone: "bad", text: "Google OAuth is not configured on the website." },
+};
+
+export default async function YtBotSettings({ searchParams }: { searchParams: Promise<{ owner?: string }> }) {
   const { user } = await requirePerm(ANY_YTBOT, "/dashboard/admin/ytbot/settings");
-  const [config, { status, online, ageSec }, links] = await Promise.all([
+  const [config, { status, online, ageSec }, links, owner, sp] = await Promise.all([
     getYtConfig(),
     botStatus(),
     sql<{ n: number }[]>`select count(*)::int as n from ytbot_links`.then((r) => r[0].n),
+    ownerStatus(),
+    searchParams,
   ]);
+  const ownerMsg = sp.owner ? OWNER_MSG[sp.owner] : null;
   const security = can(user, "ytbot.security");
   const q = config.quota;
   const s = config.send;
@@ -69,6 +81,32 @@ export default async function YtBotSettings() {
         <p className="mt-3 text-xs text-muted">Also needed on the bot: <span className="font-mono">WEBSITE_URL</span>, <span className="font-mono">BOT_API_SECRET</span> (same as the website), optional <span className="font-mono">AI_PROVIDER / AI_API_KEY / AI_MODEL</span>. Set <span className="font-mono">YOUTUBE_CHAT_DRY_RUN=true</span> to test without posting. The bot account must be a moderator in PAVANI&apos;s chat for moderation.</p>
       </Panel>
 
+      <Panel
+        title="Stream detection — PAVANI's YouTube channel"
+        desc="Public streams are found automatically. To also catch UNLISTED and SCHEDULED streams, connect the channel owner's Google account once (read-only). The token is encrypted on the website, separate from the analytics token, and only used to list PAVANI's own broadcasts for the bot."
+      >
+        {ownerMsg ? <p className={`mb-3 rounded-xl border px-3 py-2 text-sm ${ownerMsg.tone === "ok" ? "border-ok/40 text-ok" : "border-bad/40 text-bad"}`}>{ownerMsg.text}</p> : null}
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className={`chip ${owner.connected ? (owner.error ? "chip-bad" : "chip-ok") : "chip-warn"}`}>{owner.connected ? (owner.error ? "needs reconnect" : "connected") : "not connected"}</span>
+          {owner.connected ? (
+            <span className="text-muted">
+              {owner.channelTitle} <span className="font-mono text-xs">{owner.channelId}</span>
+              {owner.connectedAt ? <span className="block text-xs">since {new Date(owner.connectedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST</span> : null}
+            </span>
+          ) : (
+            <span className="text-muted">Only public streams are detected right now. Unlisted streams can still be joined with “Join a stream” on the Overview tab.</span>
+          )}
+        </div>
+        {owner.error ? <p className="mt-2 text-xs text-bad">{owner.error}</p> : null}
+        {security ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <a href="/api/auth/google?mode=ytowner" className="btn btn-fire btn-sm">{owner.connected ? "Reconnect YouTube channel" : "Connect YouTube channel"}</a>
+            {owner.connected ? <ActionButton action={disconnectOwner} confirm="Disconnect the YouTube channel? The bot will only detect public streams.">Disconnect</ActionButton> : null}
+          </div>
+        ) : null}
+        <p className="mt-3 text-xs text-muted">Sign in with the Google account that owns PAVANI GAMING (or a Brand Account manager) and pick the PAVANI GAMING channel.</p>
+      </Panel>
+
       <Panel title="General">
         <ActionForm action={saveGeneral} submit={security ? "Save" : undefined}>
           <fieldset disabled={!security} className="grid gap-4">
@@ -85,8 +123,8 @@ export default async function YtBotSettings() {
               <Field label="Trusted admin channel IDs" hint="YouTube channel IDs (UC…), one per line. They get 'admin' command access (e.g. !addcoins). Display names are never trusted.">
                 <textarea name="admins" defaultValue={config.admins.join("\n")} className="textarea min-h-24 font-mono text-xs" />
               </Field>
-              <Field label="Force a live video ID (optional)" hint="Normally the bot detects the live stream automatically from the website. Use this if detection fails.">
-                <input name="manualVideoId" defaultValue={config.manualVideoId} maxLength={11} className="input font-mono" placeholder="dQw4w9WgXcQ" />
+              <Field label="Always use this live video (optional)" hint="Link or video ID. Normally leave empty — the bot finds public, unlisted and scheduled streams itself. For a one-off, use “Join a stream” on the Overview tab instead.">
+                <input name="manualVideoId" defaultValue={config.manualVideoId} maxLength={300} className="input font-mono" placeholder="https://youtube.com/live/…" />
               </Field>
             </div>
           </fieldset>

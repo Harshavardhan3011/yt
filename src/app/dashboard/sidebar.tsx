@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   Bell, Bookmark, Calendar, Castle, ChartColumn, ClipboardCheck, Contact, Crosshair, FilePen, FileText, Gift, Inbox, Key, LayoutDashboard,
-  LogOut, Mail, Megaphone, Menu, MessageSquare, Plug, Scan, Scroll, Settings, Shield, Sparkles, Swords, Trophy, User, Users, UsersRound, Vote, X, SquarePlay, Home, Bot, Share2,
+  LogOut, Mail, Megaphone, Menu, MessageSquare, Plug, Scan, Scroll, Settings, Shield, Sparkles, Swords, Trophy, User, Users, UsersRound, Vote, X, SquarePlay, Home, Bot, Share2, Lightbulb, CalendarClock,
 } from "lucide-react";
 import type { NavGroup } from "@/lib/dash-nav";
 import { logoutAction } from "@/app/actions/auth";
@@ -16,6 +16,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   castle: Castle, crosshair: Crosshair, users: Users, contact: Contact, inbox: Inbox, swords: Swords, "clipboard-check": ClipboardCheck,
   scroll: Scroll, chart: ChartColumn, "file-pen": FilePen, youtube: SquarePlay, "users-round": UsersRound, key: Key, "message-square": MessageSquare,
   vote: Vote, bot: Bot, share: Share2, sparkles: Sparkles, gift: Gift, calendar: Calendar, megaphone: Megaphone, mail: Mail, plug: Plug, scan: Scan, settings: Settings,
+  lightbulb: Lightbulb, "calendar-clock": CalendarClock,
 };
 
 export function Sidebar({ groups, user, unread, roleLabel }: { groups: NavGroup[]; user: { name: string; avatar: string | null }; unread: number; roleLabel: string }) {
