@@ -32,7 +32,43 @@ function clean(msg: string) {
     .slice(0, 200);
 }
 
-export async function GET() {
+/** `?deep=1`: time each piece of public page data, each capped at 8s, so a hang shows up by name. */
+async function deep() {
+  const [{ getChannel, getLiveState, listVideos, upcomingStreams }, { getSettings }, { guildCounts }] = await Promise.all([
+    import("@/lib/youtube"),
+    import("@/lib/settings"),
+    import("@/lib/data"),
+  ]);
+  const probes: Record<string, () => Promise<unknown>> = {
+    settings: () => getSettings(["guild", "features", "social"]),
+    channel: () => getChannel(),
+    live: () => getLiveState(),
+    videos: () => listVideos({ kind: "replay", limit: 3 }),
+    guildCounts: () => guildCounts(),
+    upcoming: () => upcomingStreams(),
+    raw_upcoming: () => sql`select id from yt_videos where kind = 'upcoming' and scheduled_start > now() - interval '2 hours' limit 20`,
+    raw_any: () => sql`select count(*)::int n from user_roles where role_key = any(${["guild_member", "co_leader"]})`,
+  };
+  const out: Record<string, string> = {};
+  await Promise.all(
+    Object.entries(probes).map(async ([name, fn]) => {
+      const t = Date.now();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const r = await Promise.race([
+        fn().then(() => "ok", (e: any) => `error ${e?.code ?? ""} ${clean(String(e?.message ?? e))}`),
+        new Promise<string>((res) => (timer = setTimeout(() => res("TIMEOUT"), 8000))),
+      ]);
+      clearTimeout(timer);
+      out[name] = `${r} ${Date.now() - t}ms`;
+    }),
+  );
+  return out;
+}
+
+export async function GET(req: Request) {
+  if (new URL(req.url).searchParams.has("deep")) {
+    return NextResponse.json(await deep(), { headers: { "cache-control": "no-store" } });
+  }
   const env = Object.fromEntries(REQUIRED.map((k) => [k, !!process.env[k]]));
   const started = Date.now();
   let db: Record<string, unknown>;

@@ -5,6 +5,7 @@ import { fetchProfile, isProvider, type OAuthProfile, type Provider } from "@/li
 import { decrypt, safeEqual } from "@/lib/auth/crypto";
 import { createSession, getRawSession } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";
+import { staffAccountForDiscord } from "@/lib/auth/access";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   }
 
   // ── sign in / sign up ──
-  let u = (await sql<UserRow[]>`select id, status, totp_enabled, must_change_password from users where ${col(provider)} = ${prof.id}`)[0];
+  let u: UserRow | null | undefined = provider === "discord" ? await staffAccountForDiscord(prof.id, prof) : null;
+  u ??= (await sql<UserRow[]>`select id, status, totp_enabled, must_change_password from users where ${col(provider)} = ${prof.id}`)[0];
   if (!u && prof.email && prof.emailVerified) {
     u = (await sql<UserRow[]>`select id, status, totp_enabled, must_change_password from users where email = ${prof.email}`)[0];
     if (u) {
