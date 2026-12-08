@@ -32,13 +32,12 @@ function resolveUrl() {
 
 function create() {
   const { url, prepare } = resolveUrl();
-  // In transaction mode an open client connection holds no Postgres backend, so a page's parallel
-  // queries can each get their own connection instead of queueing three at a time.
-  const transaction = !prepare;
   return postgres(url, {
     prepare,
-    max: Number(process.env.DB_POOL_MAX) || (transaction ? 10 : serverless ? 3 : 6),
-    idle_timeout: transaction ? 30 : serverless ? 5 : 20,
+    // Keep this small on Vercel: every instance's connections share the pooler's 15 backends, and a
+    // larger per-instance pool (tried: 10) starves them and makes pages hang.
+    max: Number(process.env.DB_POOL_MAX) || (serverless ? 3 : 6),
+    idle_timeout: serverless ? 5 : 20,
     connect_timeout: 10,
     connection: { search_path: "pavani,public" },
     onnotice: () => {},
