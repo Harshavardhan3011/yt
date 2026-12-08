@@ -2,6 +2,7 @@ import { CheckCircle2, CircleAlert, CircleDashed } from "lucide-react";
 import { requirePerm } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
 import { getLiveState } from "@/lib/youtube";
+import { isFirebaseConfigured } from "@/lib/firebase/config";
 import { DashHeader, Panel } from "@/components/dash/ui";
 import { ActionButton } from "@/components/dash/form";
 import { runLiveCheck, syncYoutubeNow } from "@/app/actions/admin";
@@ -32,7 +33,7 @@ export default async function IntegrationsPage() {
     { name: "Resend (OTP & security email)", configured: set("RESEND_API_KEY"), ok: h("resend")?.ok ?? null, detail: h("resend")?.error ? String(h("resend")!.error) : h("resend")?.at ? `Last email ${timeAgo(h("resend")!.at!)}` : "No email sent yet" },
     { name: "Web Push (VAPID)", configured: set("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "NEXT_PUBLIC_VAPID_PUBLIC_KEY"), ok: h("push")?.ok ?? null, detail: h("push")?.at ? `Last batch ${timeAgo(h("push")!.at!)}: ${h("push")!.sent ?? 0} sent, ${h("push")!.failed ?? 0} failed` : "No pushes sent yet" },
     { name: "Bujjiii Discord bot", configured: set("BOT_API_SECRET"), ok: bot ? botAlive : null, detail: bot?.at ? `${botAlive ? "Online" : "Offline"} · last heartbeat ${timeAgo(bot.at)}${bot.guilds ? ` · ${bot.guilds} server(s)` : ""}` : "Bot hasn't connected yet" },
-    { name: "Google sign-in", configured: set("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"), ok: null, detail: "Redirect URI: /api/auth/google/callback" },
+    { name: "Google sign-in", configured: isFirebaseConfigured(), ok: null, detail: `Firebase Auth (${process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "not set"})` },
     { name: "Discord sign-in", configured: set("DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"), ok: null, detail: "Redirect URI: /api/auth/discord/callback" },
     { name: "Media storage (Supabase)", configured: set("NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY"), ok: null, detail: "Public bucket pavani-media" },
     { name: "Background jobs", configured: process.env.ENABLE_BACKGROUND_JOBS !== "false" || set("CRON_SECRET"), ok: h("jobs")?.ok ?? (live ? true : null), detail: process.env.ENABLE_BACKGROUND_JOBS === "false" ? "External cron → /api/cron/tick" : "In-process scheduler" },

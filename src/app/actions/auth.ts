@@ -67,7 +67,9 @@ export async function loginAction(_: R, form: FormData): Promise<R> {
   if (u.status === "deactivated") return { error: "This account is deactivated." };
   // Guildmates signing in by UID (temporary password) aren't held at email verification.
   if (mode !== "uid" && u.email && !u.email_verified_at) {
-    await issueOtp({ email: u.email, purpose: "verify_email", userId: u.id }).catch(() => null);
+    // A cooldown means a code was sent moments ago, so the verify page is still the right place.
+    const sent = await issueOtp({ email: u.email, purpose: "verify_email", userId: u.id }).catch((e: Error) => ({ ok: false as const, cooldown: 0, error: e.message }));
+    if (!sent.ok && !sent.cooldown) return { error: `Your email isn't verified yet. ${"error" in sent ? sent.error : ""}` };
     redirect(`/verify?email=${encodeURIComponent(u.email)}&next=${encodeURIComponent(next)}`);
   }
   const totp = (await sql<{ totp_enabled: boolean }[]>`select totp_enabled from users where id = ${u.id}`)[0].totp_enabled;
@@ -111,7 +113,7 @@ export async function registerAction(_: R, form: FormData): Promise<R> {
   try {
     await issueOtp({ email, purpose: "verify_email", userId });
   } catch (e: any) {
-    return { error: `Couldn't send the verification email: ${e.message}` };
+    return { error: e.message };
   }
   await audit(userId!, "auth.register");
   redirect(`/verify?email=${encodeURIComponent(email)}`);
@@ -163,8 +165,9 @@ export async function forgotAction(_: R, form: FormData): Promise<R> {
     select id, email from users where email = ${id} or username = ${id} or ff_uid = ${id.replace(/\s/g, "")} limit 1`)[0];
   if (u && !u.email) return { error: "This guild account has no email linked. Ask your guild leader or an admin to reset your password." };
   if (u?.email) {
-    const r = await issueOtp({ email: u.email, purpose: "reset_password", userId: u.id }).catch(() => null);
-    if (r && !r.ok) return { error: `Please wait ${r.cooldown}s before requesting another code.` };
+    const r = await issueOtp({ email: u.email, purpose: "reset_password", userId: u.id }).catch((e: Error) => ({ ok: false as const, cooldown: 0, error: e.message }));
+    if (!r.ok && !r.cooldown) return { error: "error" in r && r.error ? r.error : "We couldn't send the email. Try again shortly." };
+    if (!r.ok) return { error: "error" in r && r.error ? r.error : `Please wait ${r.cooldown}s before requesting another code.` };
     redirect(`/forgot/reset?email=${encodeURIComponent(u.email)}`);
   }
   // don't reveal whether an account exists

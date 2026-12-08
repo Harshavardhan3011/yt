@@ -6,7 +6,7 @@ import { cached } from "@/lib/cache";
 import { Empty, PageHero } from "@/components/site/ui";
 import { Countdown } from "@/components/countdown";
 import { PushButton } from "@/components/push-button";
-import { fmtDateTime, timeAgo } from "@/lib/utils";
+import { fmtDateTime, timeAgo, ytThumb } from "@/lib/utils";
 
 export const metadata = { title: "Stream Schedule" };
 export const dynamic = "force-dynamic";
@@ -46,7 +46,7 @@ export default async function SchedulePage() {
                 <div className="card grid overflow-hidden sm:grid-cols-[260px_1fr]">
                   <div className="relative aspect-video sm:aspect-auto">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {it.thumb ? <img src={it.thumb} alt="" className="absolute inset-0 size-full object-cover" /> : <div className="absolute inset-0 grid place-items-center bg-panel-2"><CalendarDays className="size-10 text-ember" /></div>}
+                    {it.thumb ? <img src={ytThumb(it.thumb)} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover" /> : <div className="absolute inset-0 grid place-items-center bg-panel-2"><CalendarDays className="size-10 text-ember" /></div>}
                   </div>
                   <div className="p-5">
                     <div className="flex flex-wrap items-center gap-2">

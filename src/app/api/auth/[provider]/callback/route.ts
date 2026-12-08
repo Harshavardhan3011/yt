@@ -27,7 +27,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   const raw = jar.get("pg_oauth")?.value;
   jar.delete("pg_oauth");
 
-  let st: { state: string; provider: string; mode: "login" | "link"; next: string };
+  let st: { state: string; provider: string; mode: "login" | "link"; next: string; redirect?: string };
   try {
     st = JSON.parse(decrypt(raw ?? ""));
   } catch {
@@ -40,7 +40,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
 
   let prof: OAuthProfile;
   try {
-    prof = await fetchProfile(provider, code);
+    prof = await fetchProfile(provider, code, st.redirect);
   } catch (e) {
     console.error("[oauth]", provider, (e as Error).message);
     redirect(st.mode === "link" ? "/dashboard/security?error=oauth" : "/login?error=oauth");

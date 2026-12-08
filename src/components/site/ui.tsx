@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Play, Eye, ThumbsUp, Clock, Radio } from "lucide-react";
 import { Split } from "./split";
 import { GradientField } from "./gradient-field";
-import { cn, compact, duration, fmtDate, timeAgo } from "@/lib/utils";
+import { cn, compact, duration, fmtDate, timeAgo, ytThumb } from "@/lib/utils";
 import type { Video } from "@/lib/youtube";
 
 export function SectionHead({ eyebrow, title, sub, className, action, center }: { eyebrow?: string; title: string; sub?: string; className?: string; action?: React.ReactNode; center?: boolean }) {
@@ -63,7 +63,7 @@ export function VideoCard({ v, className, size = "md", hcard }: { v: Video; clas
       <div className="relative m-1.5 aspect-video overflow-hidden rounded-[15px] bg-panel-2">
         {v.thumbnail ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={v.thumbnail} alt="" loading="lazy" className="size-full object-cover transition duration-700 group-hover:scale-[1.04]" />
+          <img src={ytThumb(v.thumbnail)} alt="" loading="lazy" decoding="async" className="size-full object-cover transition duration-700 group-hover:scale-[1.04]" />
         ) : null}
         <div className="absolute left-2.5 top-2.5 flex gap-1.5">
           {isLive ? (
@@ -121,7 +121,7 @@ export function ShortCard({ v, className }: { v: Video; className?: string }) {
   return (
     <Link href={`/videos/${v.id}`} className={cn("group relative block aspect-[9/16] overflow-hidden rounded-[20px] bg-panel-2 ring-1 ring-line transition duration-300 hover:-translate-y-1", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`} alt="" loading="lazy" className="absolute inset-0 size-full object-cover transition duration-700 group-hover:scale-[1.04]" />
+      <img src={ytThumb(v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover transition duration-700 group-hover:scale-[1.04]" />
       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
       <div className="absolute inset-x-0 bottom-0 p-4 text-white">
         <div className="line-clamp-3 text-sm font-semibold leading-snug">{v.title}</div>

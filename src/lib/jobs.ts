@@ -235,7 +235,8 @@ export async function tick() {
   running = true;
   // Serverless instances start with empty memory: restore last-run times so a cold start
   // doesn't re-run every sync (and burn YouTube quota). Saved back after each tick.
-  if (!lastLoaded) {
+  // On Vercel several instances share the work, so re-read the shared timers on every tick.
+  if (!lastLoaded || process.env.VERCEL) {
     const saved = await getKv<Record<string, number>>("health:jobs_last").catch(() => null);
     if (saved) for (const [k, v] of Object.entries(saved)) last[k] = Math.max(last[k] ?? 0, Number(v) || 0);
     lastLoaded = true;

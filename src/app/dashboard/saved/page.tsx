@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
 import { DashHeader, EmptyNote } from "@/components/dash/ui";
 import { FavButton } from "@/components/fav-button";
-import { compact, duration, fmtDate } from "@/lib/utils";
+import { compact, duration, fmtDate, ytThumb } from "@/lib/utils";
 
 export default async function SavedPage() {
   const { user: u } = await requireUser("/dashboard/saved");
@@ -20,7 +20,7 @@ export default async function SavedPage() {
             <div key={v.id} className="card overflow-hidden">
               <Link href={`/videos/${v.id}`} className="relative block">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={v.thumbnail ?? `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`} alt="" className="aspect-video w-full object-cover" />
+                <img src={ytThumb(v.thumbnail ?? `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)} alt="" loading="lazy" decoding="async" className="aspect-video w-full object-cover" />
                 {v.duration_s ? <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 text-xs font-semibold text-white">{duration(v.duration_s)}</span> : null}
               </Link>
               <div className="flex items-start gap-3 p-4">

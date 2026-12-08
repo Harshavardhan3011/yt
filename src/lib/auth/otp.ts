@@ -8,6 +8,7 @@ export type OtpPurpose = "verify_email" | "reset_password" | "change_email" | "l
 const VALID_MIN = 10;
 const COOLDOWN_S = 60;
 const MAX_ATTEMPTS = 5;
+export const OTP_SEND_FAILED = "We couldn't send the email right now. Please try again in a minute, or continue with Google.";
 
 /** Issues a 6-digit code. Returns seconds left on cooldown if called too soon. */
 export async function issueOtp(opts: { email: string; purpose: OtpPurpose; userId?: string | null; payload?: Record<string, unknown> }) {
@@ -24,11 +25,22 @@ export async function issueOtp(opts: { email: string; purpose: OtpPurpose; userI
 
   const code = sixDigit();
   // invalidate previous unused codes for the same purpose
-  await sql`update otp_codes set consumed_at = now() where email = ${opts.email} and purpose = ${opts.purpose} and consumed_at is null`;
-  await sql`insert into otp_codes (user_id, email, purpose, code_hash, payload, expires_at)
-            values (${opts.userId ?? null}, ${opts.email}, ${opts.purpose}, ${hmac(code)}, ${sql.json((opts.payload ?? {}) as never)},
-                    now() + ${VALID_MIN + " minutes"}::interval)`;
-  await sendOtpEmail(opts.email, opts.purpose, code);
+  const [row] = await sql<{ id: string }[]>`
+    insert into otp_codes (user_id, email, purpose, code_hash, payload, expires_at)
+    values (${opts.userId ?? null}, ${opts.email}, ${opts.purpose}, ${hmac(code)}, ${sql.json((opts.payload ?? {}) as never)},
+            now() + ${VALID_MIN + " minutes"}::interval)
+    returning id`;
+  try {
+    await sendOtpEmail(opts.email, opts.purpose, code);
+  } catch (e) {
+    // Not delivered: drop this code so the user isn't stuck behind a cooldown for an email that never arrived.
+    await sql`delete from otp_codes where id = ${row.id}`.catch(() => {});
+    console.error("[otp] send failed:", (e as Error).message);
+    throw new Error(OTP_SEND_FAILED);
+  }
+  // Only now retire older codes, so a failed send never invalidates a code the user already has.
+  await sql`update otp_codes set consumed_at = now()
+            where email = ${opts.email} and purpose = ${opts.purpose} and consumed_at is null and id <> ${row.id}`;
   return { ok: true as const, cooldown: COOLDOWN_S };
 }
 

@@ -6,7 +6,7 @@ import { Countdown, LiveTimer } from "@/components/countdown";
 import { PushButton } from "@/components/push-button";
 import { ShareButton } from "@/components/share-button";
 import { LiveRefresher } from "@/components/live-refresher";
-import { compact, fmtDateTime, siteUrl } from "@/lib/utils";
+import { compact, fmtDateTime, siteUrl, ytThumb } from "@/lib/utils";
 
 export const metadata = { title: "Live" };
 export const dynamic = "force-dynamic";
@@ -84,7 +84,7 @@ export default async function LivePage() {
           <div className="grid items-center gap-8 overflow-hidden rounded-3xl border border-line bg-panel lg:grid-cols-2" data-wipe="up">
             <div className="relative aspect-video">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {next.thumbnail ? <img src={next.thumbnail} alt="" className="size-full object-cover" /> : null}
+              {next.thumbnail ? <img src={ytThumb(next.thumbnail)} alt="" className="size-full object-cover" /> : null}
             </div>
             <div className="p-6 lg:p-10">
               <span className="chip chip-fire">Upcoming</span>

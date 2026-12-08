@@ -14,16 +14,33 @@ export function providerConfigured(p: Provider) {
     : !!(process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET);
 }
 
-export function redirectUri(p: Provider) {
-  return siteUrl(`/api/auth/${p}/callback`);
+export function redirectUri(p: Provider, origin?: string) {
+  return origin ? `${origin}/api/auth/${p}/callback` : siteUrl(`/api/auth/${p}/callback`);
 }
 
-export function authorizeUrl(p: Provider, state: string) {
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+
+/**
+ * Where the sign-in should run. The state cookie only exists on the host that started the flow,
+ * so the flow must start on the same host the provider returns to. Production always uses the
+ * canonical site (NEXT_PUBLIC_SITE_URL); localhost uses itself for development.
+ */
+export function oauthOrigin(req: Request): { origin: string; canonical: boolean } {
+  const url = new URL(req.url);
+  const host = req.headers.get("x-forwarded-host") ?? url.host;
+  const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
+  const here = `${proto}://${host}`;
+  if (LOCAL.test(host.replace(/:\d+$/, ""))) return { origin: here, canonical: true };
+  const site = new URL(siteUrl("/")).origin;
+  return { origin: site, canonical: here === site };
+}
+
+export function authorizeUrl(p: Provider, state: string, redirect = redirectUri(p)) {
   if (p === "google") {
     const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     u.search = new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID!,
-      redirect_uri: redirectUri(p),
+      redirect_uri: redirect,
       response_type: "code",
       scope: "openid email profile",
       state,
@@ -34,7 +51,7 @@ export function authorizeUrl(p: Provider, state: string) {
   const u = new URL("https://discord.com/oauth2/authorize");
   u.search = new URLSearchParams({
     client_id: process.env.DISCORD_CLIENT_ID!,
-    redirect_uri: redirectUri(p),
+    redirect_uri: redirect,
     response_type: "code",
     scope: "identify email",
     state,
@@ -43,13 +60,13 @@ export function authorizeUrl(p: Provider, state: string) {
   return u.toString();
 }
 
-async function exchange(p: Provider, code: string): Promise<string> {
+async function exchange(p: Provider, code: string, redirect: string): Promise<string> {
   const body = new URLSearchParams({
     client_id: p === "google" ? process.env.GOOGLE_CLIENT_ID! : process.env.DISCORD_CLIENT_ID!,
     client_secret: p === "google" ? process.env.GOOGLE_CLIENT_SECRET! : process.env.DISCORD_CLIENT_SECRET!,
     grant_type: "authorization_code",
     code,
-    redirect_uri: redirectUri(p),
+    redirect_uri: redirect,
   });
   const url = p === "google" ? "https://oauth2.googleapis.com/token" : "https://discord.com/api/oauth2/token";
   const r = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body, cache: "no-store" });
@@ -58,8 +75,8 @@ async function exchange(p: Provider, code: string): Promise<string> {
   return j.access_token;
 }
 
-export async function fetchProfile(p: Provider, code: string): Promise<OAuthProfile> {
-  const access = await exchange(p, code);
+export async function fetchProfile(p: Provider, code: string, redirect = redirectUri(p)): Promise<OAuthProfile> {
+  const access = await exchange(p, code, redirect);
   if (p === "google") {
     const r = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: `Bearer ${access}` }, cache: "no-store" });
     const j = (await r.json()) as { sub: string; email?: string; email_verified?: boolean; name?: string; picture?: string };

@@ -5,6 +5,7 @@ import { sql } from "@/lib/db";
 import { DashHeader, Panel } from "@/components/dash/ui";
 import { ActionButton } from "@/components/dash/form";
 import { ChangePasswordForm } from "@/components/change-password-form";
+import { GoogleAuthButton } from "@/components/google-auth-button";
 import { SocialIcon } from "@/components/site/social-icon";
 import { revokeMySession, revokeOtherSessions, unlinkProvider } from "@/app/actions/auth";
 import { DiscordCode, EmailChange, TwoFactorManage } from "./parts";
@@ -60,7 +61,14 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
             {u.google_id ? (
               <ActionButton action={unlinkProvider.bind(null, "google")} confirm="Unlink Google?">Unlink</ActionButton>
             ) : (
-              <a href="/api/auth/google?mode=link&next=/dashboard/security?linked=google" className="btn btn-ghost btn-sm">Link</a>
+              <GoogleAuthButton
+                mode="link"
+                next="/dashboard/security?linked=google"
+                className="btn btn-ghost btn-sm"
+                label="Link"
+                showIcon={false}
+                showErrorInline
+              />
             )}
           </div>
           <div id="discord" className="flex items-center gap-3 rounded-xl border border-line bg-void/40 p-4">

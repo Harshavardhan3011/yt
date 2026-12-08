@@ -5,7 +5,7 @@ import { getKv } from "@/lib/settings";
 import { DashHeader, Panel, EmptyNote, Tabs } from "@/components/dash/ui";
 import { ActionButton, ActionForm } from "@/components/dash/form";
 import { syncYoutubeNow, updateVideo } from "@/app/actions/admin";
-import { compact, fmtDateTime, timeAgo } from "@/lib/utils";
+import { compact, fmtDateTime, timeAgo, ytThumb } from "@/lib/utils";
 
 const KINDS = ["all", "video", "short", "replay", "live", "upcoming"];
 
@@ -43,7 +43,7 @@ export default async function VideosAdmin({ searchParams }: { searchParams: Prom
               <li key={v.id} className="grid gap-3 py-3 md:grid-cols-[140px_1fr_auto] md:items-center">
                 <Link href={`/videos/${v.id}`} target="_blank">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={v.thumbnail ?? `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`} alt="" className={`aspect-video w-full rounded-lg object-cover ${v.hidden ? "opacity-40" : ""}`} />
+                  <img src={ytThumb(v.thumbnail ?? `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, "sm")} alt="" loading="lazy" className={`aspect-video w-full rounded-lg object-cover ${v.hidden ? "opacity-40" : ""}`} />
                 </Link>
                 <div className="min-w-0">
                   <div className="line-clamp-2 font-semibold">{v.title}</div>

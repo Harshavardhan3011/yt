@@ -1,12 +1,14 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { registerAction } from "@/app/actions/auth";
 import { FormError, PasswordInput } from "@/components/auth-ui";
+import { GoogleAuthButton } from "@/components/google-auth-button";
 import { SocialIcon } from "@/components/site/social-icon";
 
 export default function RegisterPage() {
   const [state, action, pending] = useActionState(registerAction, null);
+  const [oauthError, setOauthError] = useState<string | null>(null);
   return (
     <div>
       <h1 className="h-display text-5xl">Join as a fan</h1>
@@ -30,7 +32,7 @@ export default function RegisterPage() {
             I agree to the <Link href="/terms" className="text-ember-2 underline">terms</Link> and <Link href="/privacy" className="text-ember-2 underline">privacy policy</Link>.
           </span>
         </label>
-        <FormError msg={state?.error} />
+        <FormError msg={oauthError ?? state?.error} />
         <button className="btn btn-fire" disabled={pending}>{pending ? "Creating…" : "Create account"}</button>
         <p className="text-xs text-dim">We&apos;ll email you a 6-digit code to verify your address. We never send marketing email.</p>
       </form>
@@ -38,7 +40,7 @@ export default function RegisterPage() {
         <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <a href="/api/auth/google" className="btn btn-ghost">Google</a>
+        <GoogleAuthButton mode="login" next="/dashboard" onError={setOauthError} />
         <a href="/api/auth/discord" className="btn btn-ghost">
           <SocialIcon name="discord" className="size-4 text-[#5865F2]" /> Discord
         </a>

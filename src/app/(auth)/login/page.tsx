@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth/session";
+import { isFirebaseConfigured } from "@/lib/firebase/config";
 import { LoginForm } from "./form";
 
 export const metadata = { title: "Login" };
@@ -20,7 +21,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       next={sp.next ?? "/dashboard"}
       notice={sp.reset ? "Password changed — log in with your new password." : null}
       error={sp.error ? errors[sp.error] ?? "Something went wrong." : null}
-      google={!!process.env.GOOGLE_CLIENT_ID}
+      google={isFirebaseConfigured() || !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)}
       discord={!!process.env.DISCORD_CLIENT_ID}
     />
   );

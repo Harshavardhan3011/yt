@@ -76,6 +76,18 @@ export function slugify(s: string) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
+/**
+ * Right-sized YouTube thumbnail. The DB stores maxres (1280×720, often 100–200 KB); cards only need
+ * md = hqdefault 480×360 (~20 KB; the 4:3 bars are cropped by object-cover) or sm = mqdefault 320×180.
+ * YouTube renders every size from the custom thumbnail, so nothing changes visually.
+ */
+export function ytThumb(url: string | null | undefined, size: "sm" | "md" | "lg" = "md"): string {
+  if (!url) return "";
+  if (size === "lg") return url;
+  const m = url.match(/^https:\/\/i\d?\.ytimg\.com\/vi(?:_webp)?\/([\w-]{6,})\/\w+\.(?:jpg|webp)/);
+  return m ? `https://i.ytimg.com/vi/${m[1]}/${size === "sm" ? "mqdefault" : "hqdefault"}.jpg` : url;
+}
+
 export function siteUrl(path = "") {
   const base = (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
   return base + path;

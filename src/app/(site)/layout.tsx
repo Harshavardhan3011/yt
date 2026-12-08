@@ -5,6 +5,7 @@ import { getChannel, getLiveState } from "@/lib/youtube";
 import { getSettings } from "@/lib/settings";
 import { getSession, isStaff } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
+import { kickJobs } from "@/lib/kick";
 
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   const [ch, live, settings, session] = await Promise.all([
@@ -14,8 +15,11 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
     getSession().catch(() => null),
   ]);
   const unread = session
-    ? (await sql<{ n: number }[]>`select count(*)::int as n from notifications where user_id = ${session.user.id} and read_at is null`)[0].n
+    ? await sql<{ n: number }[]>`select count(*)::int as n from notifications where user_id = ${session.user.id} and read_at is null`
+        .then((r) => r[0]?.n ?? 0)
+        .catch(() => 0)
     : 0;
+  kickJobs();
 
   if (settings.features?.maintenance && !isStaff(session?.user)) {
     return (

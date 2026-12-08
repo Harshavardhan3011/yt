@@ -1,3 +1,4 @@
+import { ytThumb } from "@/lib/utils";
 import Link from "next/link";
 import { ListVideo } from "lucide-react";
 import { sql } from "@/lib/db";
@@ -32,7 +33,7 @@ export default async function PlaylistsPage({ searchParams }: { searchParams: Pr
               >
                 <div className="relative aspect-video">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {pl.thumbnail ? <img src={pl.thumbnail} alt="" className="size-full object-cover" /> : <div className="size-full bg-panel-2" />}
+                  {pl.thumbnail ? <img src={ytThumb(pl.thumbnail)} alt="" loading="lazy" decoding="async" className="size-full object-cover" /> : <div className="size-full bg-panel-2" />}
                   <div className="absolute inset-y-0 right-0 grid w-1/3 place-items-center bg-void/80 backdrop-blur">
                     <div className="text-center">
                       <ListVideo className="mx-auto size-6 text-ember" />

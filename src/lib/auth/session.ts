@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { sql } from "../db";
 import { sha256, token } from "./crypto";
 import { awardDailyLogin } from "../xp";
+import { applyAccessGrants } from "./access";
 
 export const SESSION_COOKIE = "pg_session";
 const SESSION_DAYS = 30;
@@ -43,6 +44,8 @@ export async function clientMeta() {
 }
 
 export async function createSession(userId: string, mfaPassed: boolean) {
+  // Every sign-in path ends here: apply any staff role assigned to this (verified) email.
+  await applyAccessGrants(userId).catch((e) => console.error("[access] grant failed:", (e as Error).message));
   const raw = token(32);
   const meta = await clientMeta();
   await sql`insert into sessions (id, user_id, mfa_passed, ip, user_agent, expires_at)

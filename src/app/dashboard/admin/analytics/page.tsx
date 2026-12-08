@@ -5,7 +5,7 @@ import { getChannel, getLiveState, getVideo } from "@/lib/youtube";
 import { analyticsBundle, latestReportingDate, CONTENT_TYPE_LABELS, TRAFFIC_LABELS } from "@/lib/analytics";
 import { DashHeader, Panel, Stat, EmptyNote } from "@/components/dash/ui";
 import { AreaChart, BarList, NetBars } from "@/components/dash/charts";
-import { compact, duration, fmtDate, istDay, num, timeAgo } from "@/lib/utils";
+import { compact, duration, fmtDate, istDay, num, timeAgo, ytThumb } from "@/lib/utils";
 
 const PRESETS = [
   { key: "today", label: "Today" },
@@ -179,7 +179,7 @@ async function TopVideos({ rows, href }: { rows: Record<string, any>[]; href: (i
                 <td>
                   <Link href={href(r.video)} className="flex items-center gap-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={m?.thumbnail ?? `https://i.ytimg.com/vi/${r.video}/mqdefault.jpg`} alt="" className="h-10 w-16 rounded object-cover" />
+                    <img src={ytThumb(m?.thumbnail ?? `https://i.ytimg.com/vi/${r.video}/mqdefault.jpg`, "sm")} alt="" loading="lazy" className="h-10 w-16 rounded object-cover" />
                     <span className="line-clamp-2 max-w-80">{m?.title ?? r.video}</span>
                     {m?.kind && m.kind !== "video" ? <span className="chip">{m.kind}</span> : null}
                   </Link>

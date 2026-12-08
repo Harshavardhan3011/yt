@@ -29,7 +29,7 @@ import { getChannel, getLiveState, listVideos, upcomingStreams, type Video } fro
 import { getSettings } from "@/lib/settings";
 import { featuredPlayers, feed, guildCounts, playerStats, pollsFor, teamStats } from "@/lib/data";
 import { getSession } from "@/lib/auth/session";
-import { compact, fmtDateTime, timeAgo } from "@/lib/utils";
+import { compact, fmtDateTime, timeAgo, ytThumb } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -155,7 +155,7 @@ export default async function HomePage() {
                       <li key={v.id}>
                         <Link href={`/videos/${v.id}`} className="group flex gap-3">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={v.thumbnail ?? ""} alt="" className="aspect-video w-20 shrink-0 rounded-lg object-cover ring-1 ring-line" />
+                          <img src={ytThumb(v.thumbnail, "sm")} alt="" className="aspect-video w-20 shrink-0 rounded-lg object-cover ring-1 ring-line" />
                           <span className="min-w-0">
                             <span className="line-clamp-2 text-[13px] font-medium leading-snug group-hover:text-ember">{v.title}</span>
                             <span className="mt-0.5 block text-[11px] text-dim">{compact(v.views)} views</span>
@@ -175,7 +175,7 @@ export default async function HomePage() {
                     {shorts.slice(0, 6).map((v) => (
                       <Link key={v.id} href={`/videos/${v.id}`} className="group block">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`} alt="" className="aspect-[9/14] w-full rounded-lg object-cover ring-1 ring-line transition group-hover:ring-ember" />
+                        <img src={ytThumb(v.thumbnail || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)} alt="" className="aspect-[9/14] w-full rounded-lg object-cover ring-1 ring-line transition group-hover:ring-ember" />
                         <span className="mt-1 block truncate text-[10px] text-dim">{compact(v.views)}</span>
                       </Link>
                     ))}
@@ -489,7 +489,7 @@ export default async function HomePage() {
           {v ? (
             <div className="overflow-hidden rounded-2xl bg-black/50 shadow-2xl ring-1 ring-white/10 backdrop-blur-md">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={v.thumb ?? `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`} alt="" className="aspect-video w-full object-cover" />
+              <img src={ytThumb(v.thumb ?? `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)} alt="" loading="lazy" decoding="async" className="aspect-video w-full object-cover" />
               <div className="flex items-center justify-between gap-3 p-3 text-white">
                 <span className="truncate text-[13px] font-medium">{v.title}</span>
                 {isLive ? <span className="chip chip-live shrink-0">Live</span> : nextStream?.scheduled_start ? <Countdown to={nextStream.scheduled_start} /> : null}
@@ -529,7 +529,7 @@ function MiniVideo({ id, thumb, title, meta, live }: { id: string; thumb: string
     <Link href={live ? "/live" : `/videos/${id}`} className="group block">
       <div className="relative overflow-hidden rounded-xl ring-1 ring-line">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={thumb ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`} alt="" className="aspect-video w-full object-cover transition duration-500 group-hover:scale-105" />
+        <img src={ytThumb(thumb ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`)} alt="" loading="lazy" decoding="async" className="aspect-video w-full object-cover transition duration-500 group-hover:scale-105" />
         {live ? (
           <span className="chip chip-live absolute left-2 top-2">
             <span className="live-dot" /> Live
@@ -583,7 +583,7 @@ function VideosMedia({ videos }: { videos: Video[] }) {
           {list.map((v, i) => (
             <div key={v.id} className={`overflow-hidden rounded-2xl bg-black/50 text-white shadow-2xl ring-1 ring-white/10 backdrop-blur-md ${i % 2 ? "translate-y-6" : ""}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={v.thumbnail ?? `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`} alt="" className="aspect-video w-full object-cover" />
+              <img src={ytThumb(v.thumbnail ?? `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`)} alt="" loading="lazy" decoding="async" className="aspect-video w-full object-cover" />
               <div className="p-2.5">
                 <div className="line-clamp-1 text-[12px] font-medium">{v.title}</div>
                 <div className="mt-0.5 flex items-center gap-1 text-[11px] text-white/60">

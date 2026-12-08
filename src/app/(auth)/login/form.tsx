@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Gamepad2 } from "lucide-react";
 import { loginAction } from "@/app/actions/auth";
 import { FormError, FormOk, PasswordInput } from "@/components/auth-ui";
+import { GoogleAuthButton } from "@/components/google-auth-button";
 import { SocialIcon } from "@/components/site/social-icon";
 import { cn } from "@/lib/utils";
 
@@ -11,6 +12,7 @@ import { cn } from "@/lib/utils";
 export function LoginForm({ next, notice, error, google, discord }: { next: string; notice: string | null; error: string | null; google: boolean; discord: boolean }) {
   const [state, action, pending] = useActionState(loginAction, null);
   const [id, setId] = useState("");
+  const [oauthError, setOauthError] = useState<string | null>(null);
   const looksLikeUid = /^\d[\d\s]{4,19}$/.test(id.trim());
 
   return (
@@ -48,7 +50,7 @@ export function LoginForm({ next, notice, error, google, discord }: { next: stri
           </p>
         ) : null}
         <FormOk msg={notice} />
-        <FormError msg={state?.error ?? error} />
+        <FormError msg={oauthError ?? state?.error ?? error} />
         <button className="btn btn-fire w-full" disabled={pending}>{pending ? "Checking…" : "Login"}</button>
       </form>
 
@@ -57,13 +59,8 @@ export function LoginForm({ next, notice, error, google, discord }: { next: stri
           <div className="my-6 flex items-center gap-3 text-xs text-dim">
             <span className="h-px flex-1 bg-line" /> or continue with <span className="h-px flex-1 bg-line" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            {google ? (
-              <a href={`/api/auth/google?next=${encodeURIComponent(next)}`} className="btn btn-ghost">
-                <svg viewBox="0 0 24 24" className="size-4" aria-hidden><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.9-5.5 3.9-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.3 14.6 2.4 12 2.4 6.7 2.4 2.4 6.7 2.4 12s4.3 9.6 9.6 9.6c5.5 0 9.2-3.9 9.2-9.4 0-.6-.1-1.1-.2-1.6H12z"/></svg>
-                Google
-              </a>
-            ) : null}
+          <div className={cn("grid gap-3", google && discord ? "grid-cols-2" : "grid-cols-1")}>
+            {google ? <GoogleAuthButton mode="login" next={next} onError={setOauthError} /> : null}
             {discord ? (
               <a href={`/api/auth/discord?next=${encodeURIComponent(next)}`} className="btn btn-ghost">
                 <SocialIcon name="discord" className="size-4 text-[#5865F2]" /> Discord
