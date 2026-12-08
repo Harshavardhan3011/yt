@@ -36,7 +36,17 @@ export default async function IntegrationsPage() {
     { name: "Web Push (VAPID)", configured: set("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "NEXT_PUBLIC_VAPID_PUBLIC_KEY"), ok: h("push")?.ok ?? null, detail: h("push")?.at ? `Last batch ${timeAgo(h("push")!.at!)}: ${h("push")!.sent ?? 0} sent, ${h("push")!.failed ?? 0} failed` : "No pushes sent yet" },
     { name: "Bujjiii Discord bot", configured: set("BOT_API_SECRET"), ok: bot ? botAlive : null, detail: bot?.at ? `${botAlive ? "Online" : "Offline"} · last heartbeat ${timeAgo(bot.at)}${bot.guilds ? ` · ${bot.guilds} server(s)` : ""}` : "Bot hasn't connected yet" },
     { name: "Google sign-in", configured: isFirebaseConfigured(), ok: null, detail: `Firebase Auth (${process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "not set"})` },
-    { name: "Google OAuth (YouTube linking)", configured: set("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"), ok: null, detail: `Authorized redirect URI in Google Cloud Console: ${redirectUri("google", canonicalSiteOrigin())}` },
+    {
+      name: "Member YouTube verification (Firebase)",
+      configured: isFirebaseConfigured(),
+      ok: h("yt_member_verify")?.ok ?? null,
+      detail: h("yt_member_verify")?.error
+        ? `${String(h("yt_member_verify")!.error)} Enable it in Google Cloud Console → APIs & Services → Library.`
+        : h("yt_member_verify")?.at
+          ? `Last channel check succeeded ${timeAgo(h("yt_member_verify")!.at!)}`
+          : `No member has connected yet. Needs YouTube Data API v3 enabled in the "${process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "Firebase"}" Google Cloud project.`,
+    },
+    { name: "Google OAuth (server redirect)", configured: set("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"), ok: null, detail: `Authorized redirect URI in Google Cloud Console: ${redirectUri("google", canonicalSiteOrigin())}` },
     { name: "Discord sign-in", configured: set("DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"), ok: null, detail: `Redirect URI: ${redirectUri("discord", canonicalSiteOrigin())}` },
     { name: "Media storage (Supabase)", configured: set("NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY"), ok: null, detail: "Public bucket pavani-media" },
     { name: "Free Fire UID API", configured: set("FREEFIRE_API_KEY", "FREEFIRE_API_URL"), ok: null, detail: set("FREEFIRE_API_KEY") && !set("FREEFIRE_API_URL") ? "FREEFIRE_API_KEY set — add FREEFIRE_API_URL in .env" : "Player lookup + guild roster check (/verify-uid)" },

@@ -20,7 +20,7 @@ export function YoutubeVerifyButton({ next, reconnect = false, className }: Prop
       }
       return;
     }
-    const out = await verifyYoutubeWithGoogleAction({ accessToken: res.accessToken, next: res.next }).catch(() => null);
+    const out = await verifyYoutubeWithGoogleAction({ idToken: res.idToken, accessToken: res.accessToken, next: res.next }).catch(() => null);
     if (!out) {
       setBusy(false);
       setError("Couldn't reach the website. Check your connection and try again.");

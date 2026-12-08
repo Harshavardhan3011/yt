@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { fail, ok, type R } from "@/lib/action";
 import { getSession } from "@/lib/auth/session";
 import { rateLimit } from "@/lib/audit";
+import { verifyFirebaseGoogleToken } from "@/lib/firebase/verify";
 import { invalidate } from "@/lib/cache";
 import {
   cancelPendingYoutubeSelection,
@@ -23,7 +24,8 @@ const TOKEN_ERRORS: Record<YoutubeTokenCheckError, string> = {
   token_invalid: "Google authorization expired before it could be checked. Tap Connect again.",
   wrong_client: "That Google authorization wasn't issued for this website. Tap Connect again.",
   scope_missing: "Allow \"View your YouTube account\" on the Google screen so we can confirm you own the channel.",
-  api_disabled: "YouTube verification isn't enabled on the server yet. Use the channel link option below for now.",
+  account_mismatch: "The Google sign-in and YouTube permission came from different accounts. Tap Connect again and pick one account.",
+  api_disabled: "YouTube verification is waiting on a Google Cloud setting on our side (admins have been notified). Use the channel link option below for now.",
   temporary: "Couldn't reach YouTube right now. Please try again in a moment.",
 };
 
@@ -40,13 +42,15 @@ function ytBackPath(next: unknown): string {
  * Website login session and Google login identity are untouched; the token is not stored.
  */
 export async function verifyYoutubeWithGoogleAction(input: {
+  idToken: string;
   accessToken: string;
   next?: string;
 }): Promise<{ ok: true; redirectTo: string } | { ok: false; error: string; relogin?: boolean }> {
   const s = await getSession();
   if (!s) return { ok: false, error: "Your website session ended. Log in again, then connect YouTube.", relogin: true };
   const accessToken = typeof input?.accessToken === "string" ? input.accessToken.trim() : "";
-  if (accessToken.length < 20 || accessToken.length > 4096 || /\s/.test(accessToken)) {
+  const idToken = typeof input?.idToken === "string" ? input.idToken.trim() : "";
+  if (accessToken.length < 20 || accessToken.length > 4096 || /\s/.test(accessToken) || idToken.length < 20 || idToken.length > 8192) {
     return { ok: false, error: TOKEN_ERRORS.token_invalid };
   }
   if (!rateLimit(`ytverify:${s.user.id}`, 10, 15 * 60_000)) {
@@ -54,7 +58,16 @@ export async function verifyYoutubeWithGoogleAction(input: {
   }
   const back = ytBackPath(input?.next);
 
-  const r = await channelsForGoogleAccessToken(accessToken);
+  // Firebase ID token: signature, project audience/issuer, expiry and Google provider are checked.
+  // It only identifies the Google account here — it never signs anyone in or changes the website session.
+  let googleSub: string;
+  try {
+    googleSub = (await verifyFirebaseGoogleToken(idToken)).googleId;
+  } catch {
+    return { ok: false, error: TOKEN_ERRORS.token_invalid };
+  }
+
+  const r = await channelsForGoogleAccessToken(accessToken, { expectedGoogleSub: googleSub });
   if (!r.ok) return { ok: false, error: TOKEN_ERRORS[r.error] };
   if (!r.channels.length) {
     return { ok: false, error: "That Google account has no YouTube channel. Pick the account that owns your channel." };

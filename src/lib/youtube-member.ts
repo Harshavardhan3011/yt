@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "./db";
 import { decrypt, encrypt, sha256, token } from "./auth/crypto";
 import { audit } from "./audit";
+import { setHealth } from "./settings";
 
 /** Strictly read-only permission for personal member channel ownership & public stats verification. */
 export const YT_MEMBER_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
@@ -197,7 +198,21 @@ export async function isChannelLinkedToOtherUser(channelId: string, userId: stri
   return rows.length > 0;
 }
 
-export type YoutubeTokenCheckError = "token_invalid" | "wrong_client" | "scope_missing" | "api_disabled" | "temporary";
+export type YoutubeTokenCheckError =
+  | "token_invalid"
+  | "wrong_client"
+  | "scope_missing"
+  | "account_mismatch"
+  | "api_disabled"
+  | "temporary";
+
+type GoogleApiError = {
+  error?: {
+    status?: string;
+    errors?: { reason?: string }[];
+    details?: { reason?: string; metadata?: { consumer?: string; service?: string; activationUrl?: string } }[];
+  };
+};
 
 /**
  * Firebase's Google sign-in uses the Firebase project's own OAuth web client, whose client ID starts with the
@@ -219,6 +234,7 @@ function isFirebaseGoogleClient(azp: string | undefined): boolean {
  */
 export async function channelsForGoogleAccessToken(
   accessToken: string,
+  opts: { expectedGoogleSub?: string } = {},
 ): Promise<{ ok: true; channels: YoutubeChannelSummary[] } | { ok: false; error: YoutubeTokenCheckError }> {
   try {
     const infoRes = await fetch("https://oauth2.googleapis.com/tokeninfo", {
@@ -229,27 +245,54 @@ export async function channelsForGoogleAccessToken(
       signal: AbortSignal.timeout(8000),
     });
     if (infoRes.status >= 500) return { ok: false, error: "temporary" };
-    const info = (await infoRes.json().catch(() => ({}))) as { azp?: string; aud?: string; scope?: string; expires_in?: string | number };
+    const info = (await infoRes.json().catch(() => ({}))) as {
+      azp?: string;
+      aud?: string;
+      sub?: string;
+      scope?: string;
+      expires_in?: string | number;
+    };
     if (!infoRes.ok || Number(info.expires_in ?? 0) <= 0) return { ok: false, error: "token_invalid" };
     if (!isFirebaseGoogleClient(info.azp ?? info.aud)) return { ok: false, error: "wrong_client" };
     const scopes = String(info.scope ?? "").split(/\s+/);
     if (!scopes.includes(YT_MEMBER_SCOPE)) return { ok: false, error: "scope_missing" };
 
+    // The access token must belong to the same Google account as the verified Firebase ID token.
+    if (opts.expectedGoogleSub) {
+      let sub = info.sub ?? null;
+      if (!sub) {
+        const ui = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+          headers: { authorization: `Bearer ${accessToken}` },
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        });
+        sub = ui.ok ? (((await ui.json().catch(() => ({}))) as { sub?: string }).sub ?? null) : null;
+      }
+      if (!sub || sub !== opts.expectedGoogleSub) return { ok: false, error: "account_mismatch" };
+    }
+
     const chRes = await fetch(
       "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true&maxResults=50",
       { headers: { authorization: `Bearer ${accessToken}` }, cache: "no-store", signal: AbortSignal.timeout(8000) },
     );
-    const chJson = (await chRes.json().catch(() => ({}))) as {
-      items?: GoogleChannelItem[];
-      error?: { errors?: { reason?: string }[] };
-    };
+    const chJson = (await chRes.json().catch(() => ({}))) as { items?: GoogleChannelItem[] } & GoogleApiError;
     if (!chRes.ok) {
       const reason = chJson.error?.errors?.[0]?.reason ?? "";
+      const detail = chJson.error?.details?.find((d) => d.reason);
       if (chRes.status === 401) return { ok: false, error: "token_invalid" };
-      if (reason === "accessNotConfigured" || reason === "SERVICE_DISABLED") return { ok: false, error: "api_disabled" };
+      if (reason === "accessNotConfigured" || detail?.reason === "SERVICE_DISABLED") {
+        // Google bills OAuth calls to the project that owns the sign-in client — record exactly which one.
+        const project = detail?.metadata?.consumer ?? "the Firebase project";
+        const msg = `YouTube Data API v3 is not enabled in Google Cloud ${project}, which owns the Firebase Google sign-in client.`;
+        console.error("[yt-verify]", msg);
+        await setHealth("yt_member_verify", { ok: false, error: msg }).catch(() => {});
+        return { ok: false, error: "api_disabled" };
+      }
       if (reason === "insufficientPermissions") return { ok: false, error: "scope_missing" };
+      console.error("[yt-verify] channels.list failed", chRes.status, reason || detail?.reason || "");
       return { ok: false, error: "temporary" };
     }
+    await setHealth("yt_member_verify", { ok: true, error: null }).catch(() => {});
     const channels = (chJson.items ?? [])
       .map(normalizeGoogleChannelItem)
       .filter((c): c is YoutubeChannelSummary => c !== null);

@@ -25,7 +25,7 @@ const PENDING_KEY = "pg:yt:pending";
 export const YT_READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
 
 export type YoutubeTokenResult =
-  | { ok: true; accessToken: string; next: string }
+  | { ok: true; idToken: string; accessToken: string; next: string }
   | { ok: false; redirected?: boolean; cancelled?: boolean; error?: string };
 
 function ytApp(): FirebaseApp {
@@ -49,6 +49,7 @@ function ytAuth(): Auth {
 
 function provider() {
   const p = new GoogleAuthProvider();
+  p.addScope("openid"); // lets the server match the access token to the same Google account as the ID token
   p.addScope(YT_READONLY_SCOPE);
   // Always show the account chooser so members can pick the Google account (or brand account) that owns the channel.
   p.setCustomParameters({ prompt: "select_account" });
@@ -57,9 +58,10 @@ function provider() {
 
 async function takeToken(cred: UserCredential, next: string): Promise<YoutubeTokenResult> {
   const accessToken = GoogleAuthProvider.credentialFromResult(cred)?.accessToken ?? null;
+  const idToken = await cred.user.getIdToken().catch(() => null);
   await signOut(ytAuth()).catch(() => {});
-  if (!accessToken) return { ok: false, error: "Google didn't return YouTube access. Tap Connect again." };
-  return { ok: true, accessToken, next };
+  if (!accessToken || !idToken) return { ok: false, error: "Google didn't return YouTube access. Tap Connect again." };
+  return { ok: true, idToken, accessToken, next };
 }
 
 function humanError(err: unknown): YoutubeTokenResult {
