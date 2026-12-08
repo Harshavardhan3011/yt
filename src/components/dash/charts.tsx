@@ -52,9 +52,14 @@ export function AreaChart({ data, label, unit = "", height = 220 }: { data: { da
         aria-label={`${label} per day`}
         onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => {
+          if (!data.length) return;
+          if (data.length === 1) {
+            setHover(0);
+            return;
+          }
           const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
           const px = e.clientX - r.left;
-          const i = Math.round(((px - pad.l) / iw) * (data.length - 1));
+          const i = Math.round(((px - pad.l) / Math.max(1, iw)) * (data.length - 1));
           setHover(i >= 0 && i < data.length ? i : null);
         }}
       >
@@ -140,8 +145,8 @@ export function BarList({ items, unit = "", max: forcedMax }: { items: { label: 
   const max = useMemo(() => forcedMax ?? Math.max(1, ...items.map((i) => i.value)), [items, forcedMax]);
   return (
     <ul className="space-y-2.5">
-      {items.map((i) => (
-        <li key={i.label} className="group" title={`${i.label}: ${i.value.toLocaleString("en-IN")}${unit}`}>
+      {items.map((i, idx) => (
+        <li key={`${i.label}-${idx}`} className="group" title={`${i.label}: ${i.value.toLocaleString("en-IN")}${unit}`}>
           <div className="flex items-baseline justify-between gap-3 text-sm">
             <span className="truncate">{i.label}</span>
             <span className="shrink-0 font-mono text-xs text-muted">{fmt(i.value)}{unit}{i.sub ? ` · ${i.sub}` : ""}</span>

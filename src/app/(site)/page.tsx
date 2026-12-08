@@ -27,7 +27,7 @@ import { PollCard } from "@/components/poll-card";
 import { SocialIcon } from "@/components/site/social-icon";
 import { normalizeSocial } from "@/lib/social";
 import { getChannel, getLiveState, listVideos, upcomingStreams, type Video } from "@/lib/youtube";
-import { getSettings } from "@/lib/settings";
+import { getFanLevels, getSettings } from "@/lib/settings";
 import { featuredPlayers, feed, guildCounts, playerStats, pollsFor, teamStats } from "@/lib/data";
 import { getSession } from "@/lib/auth/session";
 import { compact, fmtDateTime, timeAgo, ytThumb } from "@/lib/utils";
@@ -45,7 +45,6 @@ const ROLES = [
 
 const XP_LABELS: Record<string, string> = {
   daily_login: "Daily check-in",
-  yt_stream: "Chat in a live stream",
   streak_3: "3-day streak",
   streak_7: "7-day streak",
   poll_vote: "Vote in a poll",
@@ -56,14 +55,15 @@ const XP_LABELS: Record<string, string> = {
 
 export default async function HomePage() {
   const session = await getSession().catch(() => null);
-  const [ch, live, latest, shorts, replays, upcoming, settings, counts, players, top, teams, posts, polls] = await Promise.all([
+  const [ch, live, latest, shorts, replays, upcoming, settings, fanLevels, counts, players, top, teams, posts, polls] = await Promise.all([
     getChannel().catch(() => null),
     getLiveState().catch(() => null),
     listVideos({ kind: ["video", "replay"], limit: 10 }).catch(() => [] as Video[]),
     listVideos({ kind: "short", limit: 8 }).catch(() => [] as Video[]),
     listVideos({ kind: "replay", limit: 1 }).catch(() => [] as Video[]),
     upcomingStreams().catch(() => [] as Video[]),
-    getSettings(["creator", "guild", "social", "features", "xp", "levels"]).catch(() => ({}) as any),
+    getSettings(["creator", "guild", "social", "features", "xp"]).catch(() => ({}) as any),
+    getFanLevels().catch(() => []),
     guildCounts().catch(() => null),
     featuredPlayers(6).catch(() => []),
     playerStats({ limit: 3 }).catch(() => []),
@@ -80,7 +80,7 @@ export default async function HomePage() {
   const social = normalizeSocial(settings.social);
   const features = settings.features ?? {};
   const xp: Record<string, number> = settings.xp ?? {};
-  const levels: { name: string; xp: number }[] = [...(settings.levels ?? [])].sort((a, b) => a.xp - b.xp);
+  const levels: { name: string; xp: number }[] = [...fanLevels].sort((a, b) => a.xp - b.xp);
   const recruiting = features.recruitment !== false && guild.recruitment_open !== false;
   const openSlots = guild.max_members ? Math.max(0, guild.max_members - (counts?.members ?? 0)) : null;
   const headline = creator.tagline && creator.tagline.length <= 42 ? creator.tagline : "Booyah, together.";

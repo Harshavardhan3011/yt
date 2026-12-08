@@ -9,7 +9,7 @@ import { getKv, setKv } from "@/lib/settings";
  */
 export const REPLY_MODES = [
   { key: "smart", label: "Smart", hint: "Commands + replies only when a message is clearly for the bot (mentions, stream questions, first-time greetings)." },
-  { key: "mention", label: "Mention only", hint: "Commands + AI replies only when someone mentions Bujjiii." },
+  { key: "mention", label: "Mention only", hint: "Commands + AI replies only when someone mentions PG MANAGER." },
   { key: "commands", label: "Commands only", hint: "Only !commands and games. No AI, no event messages." },
   { key: "moderation", label: "Moderation only", hint: "Silent: moderates chat and counts coins, never talks (except moderation warnings)." },
   { key: "silent", label: "Silent", hint: "Reads chat, moderates and logs. Never posts." },
@@ -27,7 +27,7 @@ export type YtBotConfig = {
   admins: string[];
   retentionDays: number;
   ai: {
-    enabled: boolean; model: string; persona: string; extraRules: string; replyToGreetings: boolean; welcomeFirstTimers: boolean;
+    enabled: boolean; model: string; persona: string; extraRules: string; languages?: string[]; replyToGreetings: boolean; welcomeFirstTimers: boolean;
     answerQuestions: boolean; maxRepliesPerMinute: number; perUserCooldownSeconds: number; minGapSeconds: number; maxLength: number;
   };
   send: { minGapSeconds: number; maxPerMinute: number; maxPerStream: number; queueMax: number; staleSeconds: number };
@@ -54,23 +54,24 @@ export const DEFAULT_YTBOT: YtBotConfig = {
   enabled: false,
   mode: "smart",
   prefix: "!",
-  botName: "Bujjiii",
-  mentionNames: ["bujjiii", "bujji", "bujjii", "bujjiiii", "bujjiiiii", "బుజ్జి", "बुज्जी"],
+  botName: "PG MANAGER",
+  mentionNames: ["pg manager", "pgmanager", "manager"],
   manualVideoId: "",
   admins: [],
   retentionDays: 14,
   ai: {
     enabled: true,
     model: "",
-    persona: "You are Bujjiii, the cheerful, witty live-chat buddy of PAVANI GAMING (a Telugu Free Fire streamer). You hype the stream, help viewers, and keep chat friendly.",
+    persona: "You are PG MANAGER (Pavani Gaming Manager), the helpful, concise live-chat manager for PAVANI GAMING (a Telugu Free Fire streamer). You assist viewers, keep chat welcoming, and stay strictly on stream topics.",
     extraRules: "",
+    languages: ["telugu", "tenglish", "english", "hindi"],
     replyToGreetings: true,
     welcomeFirstTimers: true,
     answerQuestions: true,
     maxRepliesPerMinute: 4,
-    perUserCooldownSeconds: 45,
+    perUserCooldownSeconds: 60,
     minGapSeconds: 12,
-    maxLength: 190,
+    maxLength: 150,
   },
   send: { minGapSeconds: 4, maxPerMinute: 8, maxPerStream: 600, queueMax: 25, staleSeconds: 90 },
   quota: {

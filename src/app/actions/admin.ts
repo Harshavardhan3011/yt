@@ -5,6 +5,7 @@ import { hashPassword, tempPassword } from "@/lib/auth/crypto";
 import { audit } from "@/lib/audit";
 import { invalidate } from "@/lib/cache";
 import { CMS_KINDS, CONTENT_STATUSES, ALL_PERMISSIONS } from "@/lib/cms";
+import { syncFanEligibility, SITE_ADMIN_ROLES } from "@/lib/auth/access";
 import { maybeUpload } from "@/lib/storage";
 import { getSetting, setSetting, type Creator, type DiscordConfig, type Features, type Recruitment } from "@/lib/settings";
 import { syncChannel, syncPlaylists, syncUploads } from "@/lib/youtube";
@@ -128,15 +129,31 @@ export async function setUserRoles(_: R, form: FormData): Promise<R> {
   const id = str(form.get("user_id"));
   if (id === a.id) return fail("You can't change your own roles.");
   if (!isOwner(a) && (await rankOfUser(id)) >= a.rank) return fail("You can't modify a user with an equal or higher role.");
-  const wanted = form.getAll("roles").map(String);
+  const wanted = [...new Set(form.getAll("roles").map(String))];
   const all = await sql<{ key: string; rank: number }[]>`select key, rank from roles`;
   const grantable = all.filter((r) => (isOwner(a) ? r.key !== "owner" : r.rank < a.rank)).map((r) => r.key);
   const bad = wanted.filter((k) => !grantable.includes(k));
   if (bad.length) return fail(`You can't grant: ${bad.join(", ")}`);
+  const isWantedAdmin = wanted.some((r) => (SITE_ADMIN_ROLES as readonly string[]).includes(r));
   await sql.begin(async (tx) => {
     await tx`delete from user_roles where user_id = ${id} and role_key = any(${grantable})`;
-    for (const k of wanted) await tx`insert into user_roles (user_id, role_key, granted_by) values (${id}, ${k}, ${a.id}) on conflict do nothing`;
-    await tx`insert into user_roles (user_id, role_key) values (${id}, 'fan') on conflict do nothing`;
+    for (const k of wanted) {
+      if (k === "fan" && isWantedAdmin) continue;
+      await tx`insert into user_roles (user_id, role_key, granted_by) values (${id}, ${k}, ${a.id}) on conflict do nothing`;
+    }
+    const curRoles = await tx<{ role_key: string; rank: number }[]>`
+      select ur.role_key, r.rank from user_roles ur join roles r on r.key = ur.role_key where ur.user_id = ${id}`;
+    if (!curRoles.length) {
+      await tx`insert into user_roles (user_id, role_key) values (${id}, 'fan') on conflict do nothing`;
+    }
+    const promotedAdmin = curRoles.some((r) => (SITE_ADMIN_ROLES as readonly string[]).includes(r.role_key) || r.rank >= 80);
+    if (promotedAdmin) {
+      await syncFanEligibility(id, tx, "Promoted to administrative role");
+    } else if (wanted.includes("fan")) {
+      await tx`update users set fan_active = true, fan_deactivated_at = null, fan_deactivated_reason = null where id = ${id}`;
+    } else {
+      await tx`update users set fan_active = false, fan_deactivated_reason = 'Non-fan role classification' where id = ${id} and fan_active = true`;
+    }
   });
   await audit(a.id, "roles.assign", id, { roles: wanted });
   invalidate("data:");
@@ -215,6 +232,10 @@ export async function deleteRole(_: R, form: FormData): Promise<R> {
   const a = await actor("roles.manage");
   if (!a) return DENIED;
   const key = str(form.get("key"));
+  const existing = (await sql<{ key: string; rank: number; is_system: boolean }[]>`select key, rank, is_system from roles where key = ${key}`)[0];
+  if (!existing) return fail("Role not found.");
+  if (existing.is_system) return fail("System roles can't be deleted.");
+  if (!isOwner(a) && existing.rank >= a.rank) return fail("You can't delete a role at or above your own.");
   const r = await sql`delete from roles where key = ${key} and not is_system returning key`;
   if (!r.length) return fail("System roles can't be deleted.");
   await audit(a.id, "roles.delete", key);

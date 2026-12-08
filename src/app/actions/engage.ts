@@ -3,10 +3,11 @@ import { sql } from "@/lib/db";
 import { actor, DENIED, fail, ok, type R } from "@/lib/action";
 import { audit } from "@/lib/audit";
 import { invalidate } from "@/lib/cache";
-import { awardFor, awardXp } from "@/lib/xp";
+import { awardFor, awardXp, isEligibleFanId } from "@/lib/xp";
 import { createBroadcast, notifyUsers, retryFailedPush, CATEGORIES, type Audience, type Category } from "@/lib/notify";
 import { maybeUpload } from "@/lib/storage";
 import { setSetting, type Level, type XpConfig } from "@/lib/settings";
+import { SITE_ADMIN_ROLES } from "@/lib/auth/roles";
 import { intOrNull, str } from "@/lib/utils";
 
 const istDate = (v: string) => (v ? new Date(`${v}+05:30`) : null);
@@ -67,23 +68,30 @@ export async function pollAction(_: R, form: FormData): Promise<R> {
 export async function saveXpConfig(_: R, form: FormData): Promise<R> {
   const a = await actor("xp.manage");
   if (!a) return DENIED;
-  const keys: (keyof XpConfig)[] = ["daily_login", "streak_3", "streak_7", "poll_vote", "approved_post", "approved_fanart", "event_participation", "yt_chat", "yt_stream", "yt_chat_cap"];
+  const keys: (keyof XpConfig)[] = ["daily_login", "streak_3", "streak_7", "poll_vote", "approved_post", "approved_fanart", "event_participation"];
   const next = Object.fromEntries(keys.map((k) => [k, Math.max(0, Math.min(10000, intOrNull(form.get(k)) ?? 0))])) as XpConfig;
   await setSetting("xp", next);
-  const levels: Level[] = str(form.get("levels"))
-    .split("\n")
-    .map((l) => l.split("|").map((s) => s.trim()))
-    .filter((p) => p[0] && /^\d+$/.test(p[1] ?? ""))
-    .map(([name, xp]) => ({ name: name.slice(0, 30), xp: parseInt(xp, 10) }))
-    .sort((x, y) => x.xp - y.xp);
-  if (!levels.length || levels[0].xp !== 0) return fail("Levels: one per line as “Name | XP”, the first must start at 0.");
-  await setSetting("levels", levels);
+  if (form.has("levels")) {
+    const levels: Level[] = str(form.get("levels"))
+      .split("\n")
+      .map((l) => l.split("|").map((s) => s.trim()))
+      .filter((p) => p[0] && /^\d+$/.test(p[1] ?? ""))
+      .map(([name, xp]) => ({ name: name.slice(0, 30), xp: parseInt(xp, 10) }))
+      .sort((x, y) => x.xp - y.xp);
+    if (!levels.length || levels[0].xp !== 0) return fail("Levels: one per line as “Name | XP”, the first must start at 0.");
+    await setSetting("levels", levels);
+  }
   await audit(a.id, "xp.config");
-  return ok("XP rules and levels saved.");
+  invalidate("settings:");
+  invalidate("levels:");
+  return ok("XP rules saved.");
 }
 
 async function findUser(q: string) {
   const v = q.trim().toLowerCase();
+  if (/^[0-9a-f-]{36}$/i.test(v)) {
+    return (await sql<{ id: string; display_name: string }[]>`select id, display_name from users where id = ${v}::uuid limit 1`)[0];
+  }
   return (await sql<{ id: string; display_name: string }[]>`
     select id, display_name from users where email = ${v} or username = ${v} or ff_uid = ${v.replace(/\s/g, "")} limit 1`)[0];
 }
@@ -92,14 +100,19 @@ export async function adjustXp(_: R, form: FormData): Promise<R> {
   const a = await actor("xp.manage");
   if (!a) return DENIED;
   const u = await findUser(str(form.get("who")));
-  if (!u) return fail("No user with that email, username or UID.");
+  if (!u) return fail("No user with that ID, email, username or UID.");
+  if (!(await isEligibleFanId(u.id))) {
+    return fail("Administrative and inactive fan accounts cannot receive or hold Fan XP progression.");
+  }
   const amount = intOrNull(form.get("amount"));
   if (!amount) return fail("Enter a non-zero amount (negative to remove).");
   const note = str(form.get("note")).slice(0, 200);
-  if (!note) return fail("Add a reason — it's shown in the user's XP history.");
-  await awardXp(u.id, "manual", amount, { note, grantedBy: a.id });
+  if (!note) return fail("Add a reason — it's shown in the user's XP history and audit log.");
+  const applied = await awardXp(u.id, "manual", amount, { note, grantedBy: a.id });
+  if (!applied) return fail("Could not apply XP change to this account.");
   await audit(a.id, "xp.adjust", u.id, { amount, note });
   if (amount > 0) await notifyUsers([u.id], "rewards", `+${amount} XP`, note, "/dashboard/rewards");
+  invalidate("data:");
   return ok(`${amount > 0 ? "Gave" : "Removed"} ${Math.abs(amount)} XP ${amount > 0 ? "to" : "from"} ${u.display_name}.`);
 }
 
@@ -119,7 +132,10 @@ export async function grantBadge(_: R, form: FormData): Promise<R> {
   const a = await actor("xp.manage");
   if (!a) return DENIED;
   const u = await findUser(str(form.get("who")));
-  if (!u) return fail("No user with that email, username or UID.");
+  if (!u) return fail("No user with that ID, email, username or UID.");
+  const targetAdmin = await sql`
+    select 1 from user_roles where user_id = ${u.id} and role_key = any(${[...SITE_ADMIN_ROLES]})`;
+  if (targetAdmin.length) return fail("Administrative accounts receive role badges rather than fan badges.");
   const badge = (await sql<{ id: string; name: string }[]>`select id, name from badges where id = ${str(form.get("badge_id"))}`)[0];
   if (!badge) return fail("Pick a badge.");
   if (str(form.get("op")) === "revoke") {
@@ -159,7 +175,23 @@ export async function saveReward(_: R, form: FormData): Promise<R> {
   } catch (e: any) {
     return fail(e.message);
   }
-  const fields = { title, description: str(form.get("description")).slice(0, 1000), image_url: image, min_level_xp: Math.max(0, intOrNull(form.get("min_level_xp")) ?? 0), stock: intOrNull(form.get("stock")), status, publish_at: status === "scheduled" ? publishAt : null };
+  const minLevelIdRaw = str(form.get("min_level_id"));
+  const minLevelId = /^[0-9a-f-]{36}$/i.test(minLevelIdRaw) ? minLevelIdRaw : null;
+  let minLevelXp = Math.max(0, intOrNull(form.get("min_level_xp")) ?? 0);
+  if (minLevelId) {
+    const lv = (await sql<{ min_xp: number }[]>`select min_xp from fan_levels where id = ${minLevelId}`)[0];
+    if (lv) minLevelXp = lv.min_xp;
+  }
+  const fields = {
+    title,
+    description: str(form.get("description")).slice(0, 1000),
+    image_url: image,
+    min_level_xp: minLevelXp,
+    min_level_id: minLevelId,
+    stock: intOrNull(form.get("stock")),
+    status,
+    publish_at: status === "scheduled" ? publishAt : null,
+  };
   if (id) await sql`update rewards set ${sql(fields)} where id = ${id}`;
   else await sql`insert into rewards ${sql(fields)}`;
   await audit(a.id, "rewards.save", id || title);

@@ -85,6 +85,26 @@ export function Avatar({ src, name, size = 36 }: { src?: string | null; name: st
   );
 }
 
+export function DashBreadcrumbs({ items }: { items: { label: string; href?: string }[] }) {
+  if (!items.length) return null;
+  return (
+    <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+      {items.map((item, i) => (
+        <span key={`${item.label}-${i}`} className="inline-flex items-center gap-1.5">
+          {i > 0 ? <span className="text-dim">/</span> : null}
+          {item.href ? (
+            <Link href={item.href} className="hover:text-text transition">
+              {item.label}
+            </Link>
+          ) : (
+            <span className="font-medium text-text">{item.label}</span>
+          )}
+        </span>
+      ))}
+    </nav>
+  );
+}
+
 export function TableWrap({ children }: { children: ReactNode }) {
   return <div className="-mx-5 overflow-x-auto sm:-mx-6">{<div className="min-w-full px-5 sm:px-6">{children}</div>}</div>;
 }

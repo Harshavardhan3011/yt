@@ -20,10 +20,34 @@ export type Features = {
 export type XpConfig = Record<
   "daily_login" | "streak_3" | "streak_7" | "poll_vote" | "approved_post" | "approved_fanart" | "event_participation",
   number
-> &
-  // YouTube live chat XP (viewers who linked their channel with !link); missing = defaults in lib/xp
-  Partial<Record<"yt_chat" | "yt_stream" | "yt_chat_cap", number>>;
-export type Level = { name: string; xp: number };
+>;
+export type Level = {
+  id?: string;
+  name: string;
+  xp: number;
+  min_xp?: number;
+  color?: string;
+  icon?: string;
+  icon_url?: string | null;
+  rank_badge?: string;
+  description?: string;
+  sort_order?: number;
+  enabled?: boolean;
+};
+
+export type FanLevelRow = {
+  id: string;
+  name: string;
+  min_xp: number;
+  xp: number;
+  color: string;
+  icon: string;
+  icon_url: string | null;
+  rank_badge: string;
+  description: string;
+  sort_order: number;
+  enabled: boolean;
+};
 
 export type Creator = {
   name: string;
@@ -120,16 +144,30 @@ export async function setHealth(key: string, value: { ok: boolean; [k: string]: 
   await setKv(`health:${key}`, { ...value, at: new Date().toISOString() });
 }
 
-export function levelFor(xp: number, levels: Level[]) {
-  const sorted = [...levels].sort((a, b) => a.xp - b.xp);
-  let current = sorted[0];
-  let next: Level | null = null;
+export async function getFanLevels(opts: { includeDisabled?: boolean } = {}): Promise<FanLevelRow[]> {
+  return cached(`levels:table:${opts.includeDisabled ? "all" : "enabled"}`, 15_000, async () => {
+    const rows = await sql<Omit<FanLevelRow, "xp">[]>`
+      select id, name, min_xp, color, icon, icon_url, rank_badge, description, sort_order, enabled
+      from fan_levels
+      ${opts.includeDisabled ? sql`` : sql`where enabled = true`}
+      order by min_xp asc, sort_order asc`;
+    return rows.map((r) => ({ ...r, xp: r.min_xp }));
+  });
+}
+
+export function levelFor<T extends { name: string; xp?: number; min_xp?: number }>(xp: number, levels: T[]) {
+  const sorted = [...levels]
+    .map((l) => ({ ...l, xp: l.xp ?? l.min_xp ?? 0 }))
+    .sort((a, b) => a.xp - b.xp);
+  let current = sorted[0] ?? null;
+  let next: (typeof sorted)[number] | null = null;
   for (let i = 0; i < sorted.length; i++) {
     if (xp >= sorted[i].xp) {
       current = sorted[i];
       next = sorted[i + 1] ?? null;
     }
   }
-  const progress = next ? Math.min(1, (xp - current.xp) / (next.xp - current.xp)) : 1;
+  const span = next && current ? Math.max(1, next.xp - current.xp) : 1;
+  const progress = current && next ? Math.max(0, Math.min(1, (xp - current.xp) / span)) : 1;
   return { current, next, progress };
 }

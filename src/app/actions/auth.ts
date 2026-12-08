@@ -16,6 +16,7 @@ import { issueOtp, verifyOtp } from "@/lib/auth/otp";
 import { newTotpSecret, otpauthUri, verifyTotp } from "@/lib/auth/totp";
 import { audit, rateLimit } from "@/lib/audit";
 import { str } from "@/lib/utils";
+import { resolvePostLoginRedirect } from "@/lib/auth/roles";
 
 type R = { ok?: boolean; error?: string; message?: string; cooldown?: number; data?: any } | null;
 
@@ -29,10 +30,15 @@ function safeNext(n: string | null | undefined) {
 }
 
 async function afterLogin(userId: string, next: string): Promise<never> {
-  const u = (await sql<{ totp_enabled: boolean; must_change_password: boolean }[]>`select totp_enabled, must_change_password from users where id = ${userId}`)[0];
-  if (u.totp_enabled) redirect(`/login/2fa?next=${encodeURIComponent(next)}`);
+  const [u] = await sql<{ totp_enabled: boolean; must_change_password: boolean }[]>`
+    select totp_enabled, must_change_password from users where id = ${userId}`;
+  const roles = (
+    await sql<{ role_key: string }[]>`select role_key from user_roles where user_id = ${userId}`
+  ).map((r) => r.role_key);
+  const dest = resolvePostLoginRedirect(next, roles);
+  if (u.totp_enabled) redirect(`/login/2fa?next=${encodeURIComponent(dest)}`);
   if (u.must_change_password) redirect("/account/change-password");
-  redirect(next);
+  redirect(dest);
 }
 
 // ───────────────────────── login ─────────────────────────
@@ -98,8 +104,14 @@ export async function registerAction(_: R, form: FormData): Promise<R> {
   const pw = passwordProblem(password);
   if (pw) return { error: pw };
   if (form.get("terms") !== "on") return { error: "Please accept the terms." };
-  const existing = (await sql<{ id: string; email_verified_at: Date | null }[]>`select id, email_verified_at from users where email = ${email}`)[0];
+  const existing = (
+    await sql<{ id: string; email_verified_at: Date | null; password_hash: string | null; ff_uid: string | null }[]>`
+      select id, email_verified_at, password_hash, ff_uid from users where email = ${email}`
+  )[0];
   if (existing?.email_verified_at) return { error: "An account with this email already exists. Try logging in." };
+  if (existing && (existing.password_hash || existing.ff_uid)) {
+    return { error: "An account with this email is already pending verification or linked to a guild profile. Log in or reset your password." };
+  }
   const hash = await hashPassword(password);
   let userId = existing?.id;
   if (existing) {
@@ -125,10 +137,12 @@ export async function verifyEmailAction(_: R, form: FormData): Promise<R> {
   const next = safeNext(str(form.get("next")));
   const r = await verifyOtp(email, "verify_email", code);
   if (!r.ok) return { error: r.error };
-  const u = (await sql<{ id: string }[]>`update users set email_verified_at = now() where email = ${email} returning id`)[0];
+  const u = (await sql<{ id: string; status: string; totp_enabled: boolean }[]>`
+    update users set email_verified_at = now() where email = ${email} returning id, status, totp_enabled`)[0];
   if (!u) return { error: "Account not found." };
+  if (u.status !== "active") return { error: "This account is suspended." };
   await audit(u.id, "auth.email_verified");
-  await createSession(u.id, true);
+  await createSession(u.id, !u.totp_enabled);
   return afterLogin(u.id, next);
 }
 
@@ -249,7 +263,7 @@ export async function twoFactorAction(_: R, form: FormData): Promise<R> {
   await audit(s.user.id, "auth.2fa_passed", null, { method });
   const fresh = (await sql<{ must_change_password: boolean }[]>`select must_change_password from users where id = ${s.user.id}`)[0];
   if (fresh.must_change_password) redirect("/account/change-password");
-  redirect(next);
+  redirect(resolvePostLoginRedirect(next, s.user.roles));
 }
 
 export async function sendLoginEmailCode(): Promise<R> {
@@ -266,7 +280,7 @@ const SETUP_COOKIE = "pg_totp_setup";
 
 export async function beginTotpSetup(): Promise<R> {
   const s = await getRawSession();
-  if (!s) return { error: "Login first." };
+  if (!s || (s.user.totp_enabled && !s.mfaPassed)) return { error: "Login and complete verification first." };
   const secret = newTotpSecret();
   const jar = await cookies();
   jar.set(SETUP_COOKIE, encrypt(`${s.user.id}:${secret}`), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 900, path: "/" });
@@ -278,6 +292,7 @@ export async function beginTotpSetup(): Promise<R> {
 export async function confirmTotpSetup(_: R, form: FormData): Promise<R> {
   const s = await getRawSession();
   if (!s) redirect("/login");
+  if (s.user.totp_enabled && !s.mfaPassed) redirect("/login/2fa");
   const jar = await cookies();
   const raw = jar.get(SETUP_COOKIE)?.value;
   if (!raw) return { error: "Setup expired. Start again." };
@@ -340,7 +355,7 @@ export async function startEmailChange(_: R, form: FormData): Promise<R> {
 
 export async function confirmEmailChange(_: R, form: FormData): Promise<R> {
   const s = await getRawSession();
-  if (!s) return { error: "Login first." };
+  if (!s || (s.user.totp_enabled && !s.mfaPassed)) return { error: "Login first." };
   const email = str(form.get("email")).toLowerCase();
   const r = await verifyOtp(email, "change_email", str(form.get("code")));
   if (!r.ok) return { error: r.error };
@@ -356,7 +371,7 @@ export async function confirmEmailChange(_: R, form: FormData): Promise<R> {
 
 export async function revokeMySession(sessionId: string): Promise<R> {
   const s = await getRawSession();
-  if (!s) return { error: "Login first." };
+  if (!s || (s.user.totp_enabled && !s.mfaPassed)) return { error: "Login first." };
   await sql`delete from sessions where user_id = ${s.user.id} and id = ${sessionId}`;
   revalidatePath("/dashboard/security");
   return { ok: true };
@@ -364,7 +379,7 @@ export async function revokeMySession(sessionId: string): Promise<R> {
 
 export async function revokeOtherSessions(): Promise<R> {
   const s = await getRawSession();
-  if (!s) return { error: "Login first." };
+  if (!s || (s.user.totp_enabled && !s.mfaPassed)) return { error: "Login first." };
   await sql`delete from sessions where user_id = ${s.user.id} and id <> ${s.id}`;
   await audit(s.user.id, "auth.sessions_revoked");
   revalidatePath("/dashboard/security");
@@ -373,7 +388,7 @@ export async function revokeOtherSessions(): Promise<R> {
 
 export async function unlinkProvider(provider: "google" | "discord"): Promise<R> {
   const s = await getRawSession();
-  if (!s) return { error: "Login first." };
+  if (!s || (s.user.totp_enabled && !s.mfaPassed)) return { error: "Login first." };
   const u = (await sql<{ password_hash: string | null; google_id: string | null; discord_id: string | null }[]>`select password_hash, google_id, discord_id from users where id = ${s.user.id}`)[0];
   const remaining = [u.password_hash, provider === "google" ? u.discord_id : u.google_id].filter(Boolean).length;
   if (!remaining) return { error: "Set a password first so you don't lose access to your account." };

@@ -8,40 +8,47 @@ import { adjustXp, deleteBadge, grantBadge, saveBadge, saveXpConfig } from "@/ap
 import { fmtDateTime } from "@/lib/utils";
 
 const XP_LABELS: Record<string, string> = {
-  daily_login: "Daily login (once per IST day)", streak_3: "3-day streak bonus", streak_7: "7-day streak bonus", poll_vote: "Poll vote",
-  approved_post: "Approved community post", approved_fanart: "Approved fan art", event_participation: "Event participation",
-  yt_stream: "YouTube live: first chat in a stream", yt_chat: "YouTube live: per 5 min of chatting", yt_chat_cap: "YouTube live: chat XP cap per day",
+  daily_login: "Daily login (once per IST day)",
+  streak_3: "3-day streak bonus",
+  streak_7: "7-day streak bonus",
+  poll_vote: "Poll vote",
+  approved_post: "Approved community post",
+  approved_fanart: "Approved fan art",
+  event_participation: "Event participation",
 };
-const XP_DEFAULTS: Record<string, number> = { yt_chat: 2, yt_stream: 10, yt_chat_cap: 40 };
 const ICONS = ["award", "flame", "crown", "heart", "shield", "swords", "trophy", "sparkles", "gavel", "gift"];
 
 export default async function XpAdmin({ searchParams }: { searchParams: Promise<{ badge?: string }> }) {
   const sp = await searchParams;
   await requirePerm("xp.manage", "/dashboard/admin/xp");
-  const [{ xp, levels }, badges, recent] = await Promise.all([
-    getSettings(["xp", "levels"]),
+  const [{ xp }, badges, recent] = await Promise.all([
+    getSettings(["xp"]),
     sql<{ id: string; key: string; name: string; description: string; icon: string; color: string; holders: number }[]>`
       select b.*, (select count(*)::int from user_badges ub where ub.badge_id = b.id) as holders from badges b order by b.name`,
-    sql<{ name: string; amount: number; reason: string; note: string | null; created_at: Date; by: string | null }[]>`
-      select u.display_name as name, e.amount, e.reason, e.note, e.created_at, g.display_name as by
+    sql<{ user_id: string; name: string; amount: number; reason: string; note: string | null; created_at: Date; by: string | null }[]>`
+      select e.user_id, u.display_name as name, e.amount, e.reason, e.note, e.created_at, g.display_name as by
       from xp_events e join users u on u.id = e.user_id left join users g on g.id = e.granted_by
-      where e.reason = 'manual' order by e.created_at desc limit 15`,
+      where e.reason = 'manual' order by e.created_at desc limit 20`,
   ]);
   const editing = badges.find((b) => b.id === sp.badge);
 
   return (
     <div className="space-y-6">
-      <DashHeader eyebrow="Fan progression" title="XP & badges" desc="XP is awarded once per action (enforced in the database) — refreshes and double clicks can't farm it." />
-      <Panel title="XP rules & levels">
+      <DashHeader
+        eyebrow="Fan progression"
+        title="XP Configuration & Badges"
+        desc="Website-only Fan XP earning rules and badges. YouTube views, subscriptions, likes and live chat do not award website XP."
+      >
+        <Link href="/dashboard/admin/fan-levels" className="btn btn-fire btn-sm">Customize Fan Levels</Link>
+        <Link href="/dashboard/admin/fans" className="btn btn-ghost btn-sm">Fan Directory</Link>
+      </DashHeader>
+      <Panel title="Website XP earning rules" desc="Daily login, streak bonuses and approved community contributions.">
         <ActionForm action={saveXpConfig} submit="Save XP rules">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {Object.entries(XP_LABELS).map(([k, label]) => (
-              <Field key={k} label={label}><input name={k} type="number" min={0} defaultValue={xp[k as keyof typeof xp] ?? XP_DEFAULTS[k] ?? 0} className="input" /></Field>
+              <Field key={k} label={label}><input name={k} type="number" min={0} defaultValue={xp[k as keyof typeof xp] ?? 0} className="input" /></Field>
             ))}
           </div>
-          <Field label="Levels" hint="One per line: Name | XP needed. First level must be 0.">
-            <textarea name="levels" defaultValue={levels.map((l) => `${l.name} | ${l.xp}`).join("\n")} className="textarea min-h-36 font-mono text-sm" />
-          </Field>
         </ActionForm>
       </Panel>
 

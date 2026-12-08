@@ -5,8 +5,10 @@ import { fetchProfile, isProvider, type OAuthProfile, type Provider } from "@/li
 import { decrypt, safeEqual } from "@/lib/auth/crypto";
 import { can, createSession, getRawSession, getSession } from "@/lib/auth/session";
 import { exchangeOwnerCode, saveOwnerToken } from "@/lib/ytowner";
+import { exchangeAnalyticsCode, saveAnalyticsToken } from "@/lib/ytanalytics-oauth";
 import { audit } from "@/lib/audit";
 import { staffAccountForDiscord } from "@/lib/auth/access";
+import { resolvePostLoginRedirect } from "@/lib/auth/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +31,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   const raw = jar.get("pg_oauth")?.value;
   jar.delete("pg_oauth");
 
-  let st: { state: string; provider: string; mode: "login" | "link" | "ytowner"; next: string; redirect?: string };
+  let st: { state: string; provider: string; mode: "login" | "link" | "ytowner" | "ytanalytics"; next: string; redirect?: string };
   try {
     st = JSON.parse(decrypt(raw ?? ""));
   } catch {
@@ -38,6 +40,33 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   const returned = url.searchParams.get("state") ?? "";
   if (!returned || st.provider !== provider || !safeEqual(st.state, returned)) redirect("/login?error=oauth_state");
   const code = url.searchParams.get("code");
+
+  // ── connect PAVANI's Creator YouTube Analytics & Monetary Analytics (Owner / Creator Admin) ──
+  if (st.mode === "ytanalytics") {
+    const back = st.next?.startsWith("/dashboard/") ? st.next : "/dashboard/admin/revenue";
+    const sep = back.includes("?") ? "&" : "?";
+    const s = await getSession();
+    const allowed = !!s && (can(s.user, "revenue.manage") || can(s.user, "revenue.view") || can(s.user, "youtube.analytics"));
+    if (!allowed) redirect("/login");
+    if (!code || provider !== "google") redirect(`${back}${sep}oauth=cancelled`);
+    let result: Awaited<ReturnType<typeof exchangeAnalyticsCode>>;
+    try {
+      result = await exchangeAnalyticsCode(code, st.redirect ?? "");
+    } catch (e) {
+      console.error("[ytanalytics]", (e as Error).message);
+      redirect(`${back}${sep}oauth=failed`);
+    }
+    const botId = process.env.YOUTUBE_CHAT_BOT_CHANNEL_ID || "";
+    const expected = process.env.YOUTUBE_CHANNEL_ID || process.env.YOUTUBE_CHAT_CHANNEL_ID || "";
+    if (botId && result.channel.id === botId) redirect(`${back}${sep}oauth=bot_channel`);
+    if (expected && result.channel.id !== expected) redirect(`${back}${sep}oauth=wrong_channel`);
+    await saveAnalyticsToken(result.refreshToken, result.channel, result.scopes, s!.user.id);
+    await audit(s!.user.id, "youtube.analytics_oauth_connect", result.channel.id, {
+      title: result.channel.title,
+      monetary: result.scopes.includes("https://www.googleapis.com/auth/yt-analytics-monetary.readonly"),
+    });
+    redirect(`${back}${sep}oauth=connected`);
+  }
 
   // ── connect PAVANI's YouTube channel for the chat bot (Owner / Super Admin only) ──
   if (st.mode === "ytowner") {
@@ -126,7 +155,10 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
 
   await createSession(u.id, !u.totp_enabled);
   await audit(u.id, "auth.login", null, { provider });
-  const next = st.next || "/dashboard";
+  const roles = (
+    await sql<{ role_key: string }[]>`select role_key from user_roles where user_id = ${u.id}`
+  ).map((r) => r.role_key);
+  const next = resolvePostLoginRedirect(st.next || "/dashboard", roles);
   if (u.totp_enabled) redirect(`/login/2fa?next=${encodeURIComponent(next)}`);
   if (u.must_change_password) redirect("/account/change-password");
   redirect(next);

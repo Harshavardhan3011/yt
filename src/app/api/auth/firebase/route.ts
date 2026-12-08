@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sql } from "@/lib/db";
 import { audit, rateLimit } from "@/lib/audit";
 import { clientMeta, createSession, getRawSession } from "@/lib/auth/session";
+import { resolvePostLoginRedirect } from "@/lib/auth/roles";
 import { isFirebaseServerConfigured, verifyFirebaseGoogleToken, type FirebaseGoogleProfile } from "@/lib/firebase/verify";
 
 export const dynamic = "force-dynamic";
@@ -122,7 +123,10 @@ export async function POST(req: Request) {
   await createSession(u.id, !u.totp_enabled);
   await audit(u.id, "auth.login", null, { provider: "google", via: "firebase" });
 
-  const next = safeNext(parsed.data.next, "/dashboard");
+  const roles = (
+    await sql<{ role_key: string }[]>`select role_key from user_roles where user_id = ${u.id}`
+  ).map((r) => r.role_key);
+  const next = resolvePostLoginRedirect(safeNext(parsed.data.next, "/dashboard"), roles);
   const redirectTo = u.totp_enabled
     ? `/login/2fa?next=${encodeURIComponent(next)}`
     : u.must_change_password

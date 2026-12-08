@@ -6,7 +6,7 @@ import { ActionButton, ActionForm, Field } from "@/components/dash/form";
 import { createGuildAccount, removeFromGuild, resetMemberPassword, setMemberStatus, updateMember } from "@/app/actions/guild";
 import { fmtDate, timeAgo } from "@/lib/utils";
 
-const ROLE_LABEL: Record<string, string> = { guild_leader: "Guild Leader", co_leader: "Co-Leader", team_manager: "Team Manager", squad_leader: "Squad Leader", guild_member: "Member" };
+const ROLE_LABEL: Record<string, string> = { guild_leader: "Guild Leader", co_leader: "Co-Leader", team_manager: "Guild Manager", squad_leader: "Squad Leader", guild_member: "Member" };
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
   const { q = "", status = "" } = await searchParams;

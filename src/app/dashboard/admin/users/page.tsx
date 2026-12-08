@@ -57,8 +57,12 @@ export default async function UsersAdmin({ searchParams }: { searchParams: Promi
                         {[u.email, u.username && `@${u.username}`, u.ff_uid && `UID ${u.ff_uid}`, u.discord_username && `Discord ${u.discord_username}`].filter(Boolean).join(" · ") || "—"}
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-1">
-                      {u.roles.filter((r) => r !== "fan" || u.roles.length === 1).map((r) => <span key={r} className={r === "owner" ? "chip chip-fire" : "chip"}>{roles.find((x) => x.key === r)?.name ?? r}</span>)}
+                     <div className="flex flex-wrap gap-1">
+                      {u.roles.map((r) => (
+                        <span key={r} className={r === "owner" ? "chip chip-fire" : ["super_admin", "admin"].includes(r) ? "chip chip-warn" : "chip"}>
+                          {roles.find((x) => x.key === r)?.name ?? r}
+                        </span>
+                      ))}
                     </div>
                     {u.totp_enabled ? <span className="chip chip-ok">2FA</span> : null}
                     <StatusChip status={u.status} />
@@ -79,7 +83,18 @@ export default async function UsersAdmin({ searchParams }: { searchParams: Promi
                       </ActionForm>
                     )}
                     <div className="space-y-2 text-xs text-muted">
-                      <div>Joined {fmtDate(u.created_at)} · seen {u.last_seen ? timeAgo(u.last_seen) : "never"} · {compact(u.xp)} XP</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Joined {fmtDate(u.created_at)} · seen {u.last_seen ? timeAgo(u.last_seen) : "never"}</span>
+                        {u.roles.some((r) => ["owner", "super_admin", "admin"].includes(r)) ? (
+                          <span className="chip">Admin (Fan XP off)</span>
+                        ) : u.roles.includes("fan") ? (
+                          <a href={`/dashboard/admin/fans/${u.id}`} className="text-ember-2 hover:underline">
+                            {compact(u.xp)} XP →
+                          </a>
+                        ) : (
+                          <span>Guild-only</span>
+                        )}
+                      </div>
                       {!locked ? (
                         <ActionForm action={adminUserAction} className="gap-2">
                           <input type="hidden" name="user_id" value={u.id} />

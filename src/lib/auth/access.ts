@@ -2,6 +2,9 @@ import "server-only";
 import { sql } from "../db";
 import { getKv } from "../settings";
 import { audit } from "../audit";
+import { SITE_ADMIN_ROLES } from "./roles";
+
+export { SITE_ADMIN_ROLES };
 
 /**
  * Staff access by email, kept in the database (settings key `access.grants`) rather than in code:
@@ -23,17 +26,24 @@ export async function staffAccountForDiscord(discordId: string, profile: { name:
   const map = await getKv<Record<string, string>>("access.discord").catch(() => null);
   const email = map && typeof map === "object" ? map[discordId]?.trim().toLowerCase() : null;
   if (!email) return null;
+  const grants = await getKv<Record<string, string | string[]>>("access.grants").catch(() => null);
+  const grantedRoles = grants && typeof grants === "object" ? grants[email] : null;
+  const roleList = (Array.isArray(grantedRoles) ? grantedRoles : grantedRoles ? [grantedRoles] : []).map(String);
+  const isAdminGrant = roleList.some((r) => (SITE_ADMIN_ROLES as readonly string[]).includes(r));
   const holder = (await sql<{ id: string }[]>`select id from users where discord_id = ${discordId}`)[0];
   let [u] = await sql<StaffRow[]>`
     update users set email_verified_at = coalesce(email_verified_at, now()) where lower(email) = ${email}
     returning id, status, totp_enabled, must_change_password`;
   if (!u) {
     [u] = await sql<StaffRow[]>`
-      insert into users (email, display_name, avatar_url, email_verified_at, discord_id, discord_username)
+      insert into users (email, display_name, avatar_url, email_verified_at, discord_id, discord_username, fan_active, fan_deactivated_at, fan_deactivated_reason)
       values (${email}, ${profile.name.slice(0, 40)}, ${profile.avatar}, now(),
-              ${holder ? null : discordId}, ${holder ? null : (profile.username ?? profile.name)})
+              ${holder ? null : discordId}, ${holder ? null : (profile.username ?? profile.name)},
+              ${!isAdminGrant}, ${isAdminGrant ? new Date() : null}, ${isAdminGrant ? "Administrative account" : null})
       returning id, status, totp_enabled, must_change_password`;
-    await sql`insert into user_roles (user_id, role_key) values (${u.id}, 'fan') on conflict do nothing`;
+    if (!isAdminGrant && !roleList.length) {
+      await sql`insert into user_roles (user_id, role_key) values (${u.id}, 'fan') on conflict do nothing`;
+    }
     await audit(u.id, "auth.register", null, { provider: "discord", via: "access.discord" });
   } else if (!holder) {
     // Link the first listed Discord account; extra ones keep working through the map.
@@ -42,6 +52,7 @@ export async function staffAccountForDiscord(discordId: string, profile: { name:
   } else if (holder.id !== u.id) {
     await reclaimStaffDiscord(discordId, u.id, profile.username ?? profile.name);
   }
+  await syncFanEligibility(u.id);
   return u;
 }
 
@@ -131,4 +142,32 @@ export async function applyAccessGrants(userId: string) {
     on conflict do nothing
     returning role_key`;
   if (added.length) await audit(userId, "access.granted", null, { roles: added.map((r) => r.role_key), via: "access.grants" });
+  await dropFanRoleForAdmins(userId);
+}
+
+/** Ensures admins hold no 'fan' role and preserves their historical fan records as inactive. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- accepts `sql` or a transaction
+export async function syncFanEligibility(userId: string, db: any = sql, reason = "Administrative account") {
+  const adminRows = await db<{ key: string }[]>`
+    select ur.role_key as key
+    from user_roles ur
+    join roles r on r.key = ur.role_key
+    where ur.user_id = ${userId} and (ur.role_key = any(${[...SITE_ADMIN_ROLES]}) or r.rank >= 80)`;
+  if (adminRows.length) {
+    await db`delete from user_roles where user_id = ${userId} and role_key = 'fan'`;
+    await db`
+      update users
+      set fan_active = false,
+          fan_deactivated_at = coalesce(fan_deactivated_at, now()),
+          fan_deactivated_reason = coalesce(fan_deactivated_reason, ${reason})
+      where id = ${userId}`;
+    return false;
+  }
+  return true;
+}
+
+/** Remove the fan role from an account that holds a site-admin role (no-op for everyone else). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- accepts `sql` or a transaction
+export async function dropFanRoleForAdmins(userId: string, db: any = sql) {
+  await syncFanEligibility(userId, db);
 }

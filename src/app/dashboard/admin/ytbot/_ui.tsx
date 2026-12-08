@@ -12,6 +12,7 @@ const TABS = [
   { key: "moderation", label: "Moderation", href: "/dashboard/admin/ytbot/moderation" },
   { key: "sender", label: "Message sender", href: "/dashboard/admin/ytbot/sender" },
   { key: "analytics", label: "Analytics", href: "/dashboard/admin/ytbot/analytics" },
+  { key: "usage", label: "AI usage", href: "/dashboard/admin/ytbot/usage" },
   { key: "settings", label: "Settings & security", href: "/dashboard/admin/ytbot/settings" },
 ];
 

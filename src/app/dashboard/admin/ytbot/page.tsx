@@ -33,7 +33,7 @@ export default async function YtBotOverview() {
 
   return (
     <div className="space-y-6">
-      <DashHeader eyebrow="YouTube live chat" title="YouTube Bot Manager" desc="Bujjiii in PAVANI's YouTube live chat: AI replies, commands, coins, games, timers and moderation.">
+      <DashHeader eyebrow="YouTube live chat" title="PG MANAGER Bot Console" desc="PG MANAGER in PAVANI GAMING's YouTube live chat: AI replies (150-char limit), commands, PG Coins, games, timers and moderation.">
         {security ? (
           <ActionButton action={setEnabled} fields={{ enabled: String(!config.enabled) }} className={config.enabled ? "btn btn-ghost btn-sm" : "btn btn-fire btn-sm"} confirm={config.enabled ? "Turn the YouTube bot off?" : "Turn the YouTube bot on?"}>
             {config.enabled ? "Disable bot" : "Enable bot"}
@@ -173,7 +173,7 @@ export default async function YtBotOverview() {
             <ActionForm action={botControl} submit="Test" submitClass="btn btn-ghost btn-sm">
               <input type="hidden" name="op" value="test" />
               <div className="grid gap-3 sm:grid-cols-[1fr_150px]">
-                <Field label="Chat message"><input name="text" required maxLength={200} placeholder="bujjiii next stream eppudu?" className="input" /></Field>
+                <Field label="Chat message"><input name="text" required maxLength={200} placeholder="pg manager next stream eppudu?" className="input" /></Field>
                 <Field label="Sent by">
                   <select name="level" className="select" defaultValue="everyone">
                     <option value="everyone">Viewer</option>

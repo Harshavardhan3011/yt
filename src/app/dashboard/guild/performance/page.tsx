@@ -1,4 +1,7 @@
-import { requireUser } from "@/lib/auth/session";
+import { redirect } from "next/navigation";
+import { can, requireUser } from "@/lib/auth/session";
+import { defaultDashboardPath } from "@/lib/auth/roles";
+import { isGuildmate } from "@/lib/dash-nav";
 import { sql } from "@/lib/db";
 import { playerStats } from "@/lib/data";
 import { DashHeader, Panel, Stat, EmptyNote, StatusChip } from "@/components/dash/ui";
@@ -9,6 +12,9 @@ import { DateTimeInput } from "@/components/date-time-input";
 
 export default async function PerformancePage() {
   const { user: u } = await requireUser("/dashboard/guild/performance");
+  if (!isGuildmate(u) && !can(u, "guild.manage") && !can(u, "stats.update")) {
+    redirect(defaultDashboardPath(u.roles));
+  }
   const [[stats], [month], matches, rank] = await Promise.all([
     playerStats({ userIds: [u.id] }),
     playerStats({ userIds: [u.id], since: new Date(Date.now() - 30 * 86400_000) }),

@@ -6,6 +6,7 @@ import { sql } from "../db";
 import { sha256, token } from "./crypto";
 import { awardDailyLogin } from "../xp";
 import { applyAccessGrants } from "./access";
+import { defaultDashboardPath, isAdminUser, isFanEligible } from "./roles";
 
 export const SESSION_COOKIE = "pg_session";
 const SESSION_DAYS = 30;
@@ -26,6 +27,7 @@ export type SessionUser = {
   google_id: string | null;
   xp: number;
   login_streak: number;
+  fan_active: boolean;
   notification_prefs: Record<string, boolean>;
   roles: string[];
   permissions: string[];
@@ -84,7 +86,7 @@ function userSelect(where: ReturnType<typeof sql>, sessionId?: string) {
   return sql<UserRow[]>`
     select u.id, u.email, u.username, u.ff_uid, u.display_name, u.avatar_url, u.status, u.must_change_password,
            u.email_verified_at, u.totp_enabled, u.discord_id, u.discord_username, u.google_id, u.xp, u.login_streak,
-           u.notification_prefs,
+           u.fan_active, u.notification_prefs,
            array_remove(array_agg(distinct ur.role_key), null) as roles,
            array_remove(array_agg(distinct p.perm), null) as permissions,
            max(r.rank) as rank,
@@ -120,20 +122,24 @@ export const getRawSession = cache(async (): Promise<Session | null> => {
   if (!row || row.status !== "active") return null;
   if (row.last_seen_at && Date.now() - new Date(row.last_seen_at).getTime() > 5 * 60_000) {
     void sql`update sessions set last_seen_at = now() where id = ${id}`.catch(() => {});
+    void sql`update users set last_active_at = now() where id = ${row.id}`.catch(() => {});
   }
   return { id, mfaPassed: !!row.mfa_passed, user: toUser(row) };
 });
 
-/** A fully signed-in session (2FA passed if the account uses it). Awards daily-login XP once per IST day. */
+/** A fully signed-in session (2FA passed if the account uses it, no forced password reset pending). Awards daily-login XP to eligible fans once per IST day. */
 export const getSession = cache(async (): Promise<Session | null> => {
   const s = await getRawSession();
   if (!s) return null;
   if (s.user.totp_enabled && !s.mfaPassed) return null;
-  try {
-    const gained = await awardDailyLogin(s.user.id);
-    if (gained) s.user.xp += gained;
-  } catch {
-    /* XP is never allowed to break a page */
+  if (s.user.must_change_password) return null;
+  if (isFanEligible(s.user)) {
+    try {
+      const gained = await awardDailyLogin(s.user.id);
+      if (gained) s.user.xp += gained;
+    } catch {
+      /* XP is never allowed to break a page */
+    }
   }
   return s;
 });
@@ -164,5 +170,11 @@ export async function requirePerm(perm: string | string[], nextPath = "/dashboar
   const s = await requireUser(nextPath);
   const perms = Array.isArray(perm) ? perm : [perm];
   if (!perms.some((p) => can(s.user, p))) redirect("/dashboard?denied=1");
+  return s;
+}
+
+export async function requireFan(nextPath = "/dashboard/rewards") {
+  const s = await requireUser(nextPath);
+  if (isAdminUser(s.user)) redirect(`${defaultDashboardPath(s.user.roles)}?fan_excluded=1`);
   return s;
 }

@@ -13,7 +13,7 @@ import { str } from "@/lib/utils";
  * immediately (the Discord bot picks the change up on its next 60 s config refresh).
  */
 export async function saveSocialLinks(_: R, form: FormData): Promise<R> {
-  const a = await actor("site.settings");
+  const a = await actor(["site.settings", "content.manage"]);
   if (!a) return DENIED;
   const next: Record<string, string> = {};
   for (const p of PLATFORMS) {

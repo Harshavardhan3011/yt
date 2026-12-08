@@ -164,9 +164,12 @@ export async function reviewApplication(_: R, form: FormData): Promise<R> {
       creds = { uid: app.ff_uid, password: pw };
     }
     if (memberId) {
-      await sql`insert into user_roles (user_id, role_key, granted_by) values (${memberId}, 'guild_member', ${a.id}), (${memberId}, 'fan', ${a.id}) on conflict do nothing`;
+      await sql`insert into user_roles (user_id, role_key, granted_by) values (${memberId}, 'guild_member', ${a.id}) on conflict do nothing`;
       await sql`insert into player_profiles (user_id, ign) values (${memberId}, ${app.ign}) on conflict do nothing`;
       await sql`insert into user_badges (user_id, badge_id, granted_by) select ${memberId}, id, ${a.id} from badges where key = 'guild_member' on conflict do nothing`;
+      if (!app.user_id && !byUid) {
+        await sql`update users set fan_active = false, fan_deactivated_reason = 'Guild member account' where id = ${memberId}`;
+      }
     }
   }
   await sql`update applications set status = ${status}, decision_note = ${note}, reviewed_by = ${a.id}, created_user_id = coalesce(${creds ? memberId : null}, created_user_id), updated_at = now() where id = ${id}`;
@@ -218,9 +221,19 @@ export async function saveTeam(_: R, form: FormData): Promise<R> {
     const [t] = await sql<{ id: string }[]>`insert into teams ${sql(fields)} returning id`;
     await audit(a.id, "teams.created", t.id);
   }
-  // the manager gets the team_manager role so the manager dashboard shows up
-  if (fields.manager_id) await sql`insert into user_roles (user_id, role_key, granted_by) values (${fields.manager_id}, 'team_manager', ${a.id}) on conflict do nothing`;
-  if (fields.captain_id) await sql`insert into user_roles (user_id, role_key, granted_by) values (${fields.captain_id}, 'squad_leader', ${a.id}) on conflict do nothing`;
+  // Guard guild leadership grants so actors cannot touch higher/equal-rank users or mix roles inadvertently.
+  const canGrant = async (targetId: string) => {
+    if (a.roles.includes("owner") || targetId === a.id) return true;
+    const [r] = await sql<{ rank: number }[]>`
+      select coalesce(max(r.rank), 0)::int as rank from user_roles ur join roles r on r.key = ur.role_key where ur.user_id = ${targetId}`;
+    return (r?.rank ?? 0) < a.rank;
+  };
+  if (fields.manager_id && (await canGrant(fields.manager_id))) {
+    await sql`insert into user_roles (user_id, role_key, granted_by) values (${fields.manager_id}, 'team_manager', ${a.id}) on conflict do nothing`;
+  }
+  if (fields.captain_id && (await canGrant(fields.captain_id))) {
+    await sql`insert into user_roles (user_id, role_key, granted_by) values (${fields.captain_id}, 'squad_leader', ${a.id}) on conflict do nothing`;
+  }
   invalidate("data:");
   return ok(id ? "Team saved." : "Team created.");
 }

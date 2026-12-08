@@ -25,10 +25,11 @@ const hash = await bcrypt.hash(temp, 12);
 
 try {
   const [user] = await sql`
-    insert into pavani.users (email, username, display_name, password_hash, must_change_password, email_verified_at)
-    values (${args.email}, ${args.username}, ${args.name || args.username}, ${hash}, true, now())
-    on conflict (email) do update set password_hash = excluded.password_hash, must_change_password = true
+    insert into pavani.users (email, username, display_name, password_hash, must_change_password, email_verified_at, fan_active, fan_deactivated_at, fan_deactivated_reason)
+    values (${args.email}, ${args.username}, ${args.name || args.username}, ${hash}, true, now(), false, now(), 'Owner bootstrap account')
+    on conflict (email) do update set password_hash = excluded.password_hash, must_change_password = true, fan_active = false, fan_deactivated_at = coalesce(pavani.users.fan_deactivated_at, now()), fan_deactivated_reason = coalesce(pavani.users.fan_deactivated_reason, 'Owner bootstrap account')
     returning id`;
+  await sql`delete from pavani.user_roles where user_id = ${user.id} and role_key = 'fan'`;
   await sql`insert into pavani.user_roles (user_id, role_key) values (${user.id}, 'owner') on conflict do nothing`;
   await sql`insert into pavani.audit_log (action, target, meta) values ('owner.bootstrap', ${user.id}, ${sql.json({ email: args.email })})`;
   console.log("\nOwner account ready.");

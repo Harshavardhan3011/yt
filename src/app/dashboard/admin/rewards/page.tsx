@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requirePerm } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
+import { getFanLevels } from "@/lib/settings";
 import { DashHeader, Panel, EmptyNote, StatusChip } from "@/components/dash/ui";
 import { ActionButton, ActionForm, Field } from "@/components/dash/form";
 import { deleteReward, reviewClaim, saveReward } from "@/app/actions/engage";
@@ -12,13 +13,14 @@ const istInput = (d: Date | null | undefined) => (d ? new Date(new Date(d).getTi
 export default async function RewardsAdmin({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
   const sp = await searchParams;
   await requirePerm("rewards.manage", "/dashboard/admin/rewards");
-  const [rewards, claims] = await Promise.all([
-    sql<{ id: string; title: string; description: string; image_url: string | null; min_level_xp: number; stock: number | null; status: string; publish_at: Date | null; claimed: number }[]>`
+  const [rewards, claims, levels] = await Promise.all([
+    sql<{ id: string; title: string; description: string; image_url: string | null; min_level_xp: number; min_level_id: string | null; stock: number | null; status: string; publish_at: Date | null; claimed: number }[]>`
       select r.*, (select count(*)::int from reward_claims c where c.reward_id = r.id and c.status <> 'rejected') as claimed from rewards r order by r.created_at desc`,
     sql<{ id: string; reward: string; user: string; email: string | null; ff_uid: string | null; discord: string | null; xp: number; status: string; created_at: Date }[]>`
       select c.id, r.title as reward, u.display_name as user, u.email, u.ff_uid, u.discord_username as discord, u.xp, c.status, c.created_at
       from reward_claims c join rewards r on r.id = c.reward_id join users u on u.id = c.user_id
       order by (c.status = 'pending') desc, c.created_at desc limit 80`,
+    getFanLevels(),
   ]);
   const editing = rewards.find((r) => r.id === sp.edit);
   return (
@@ -64,7 +66,17 @@ export default async function RewardsAdmin({ searchParams }: { searchParams: Pro
             <Field label="Image"><input type="file" name="image" accept="image/*" className="text-sm text-muted" /></Field>
           </div>
           <Field label="Description"><textarea name="description" defaultValue={editing?.description} className="textarea min-h-20" /></Field>
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <Field label="Level tier (optional)">
+              <select name="min_level_id" defaultValue={editing?.min_level_id ?? ""} className="select">
+                <option value="">Use XP number</option>
+                {levels.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} ({l.min_xp} XP)
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Field label="XP required"><input name="min_level_xp" type="number" min={0} defaultValue={editing?.min_level_xp ?? 0} className="input" /></Field>
             <Field label="Stock" hint="Empty = unlimited"><input name="stock" type="number" min={0} defaultValue={editing?.stock ?? ""} className="input" /></Field>
             <Field label="Status">

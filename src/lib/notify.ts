@@ -77,7 +77,19 @@ async function audienceUserIds(a: Audience): Promise<string[]> {
     case "all":
       return (await sql<{ id: string }[]>`select id from users where status = 'active'`).map((r) => r.id);
     case "fans":
-      return (await sql<{ id: string }[]>`select distinct u.id from users u join user_roles r on r.user_id = u.id where u.status='active' and r.role_key = 'fan'`).map((r) => r.id);
+      return (
+        await sql<{ id: string }[]>`
+          select distinct u.id
+          from users u
+          join user_roles r on r.user_id = u.id
+          where u.status = 'active'
+            and u.fan_active = true
+            and r.role_key = 'fan'
+            and not exists (
+              select 1 from user_roles sa
+              where sa.user_id = u.id and sa.role_key in ('owner', 'super_admin', 'admin')
+            )`
+      ).map((r) => r.id);
     case "guild":
       return (await sql<{ id: string }[]>`select distinct u.id from users u join user_roles r on r.user_id = u.id where u.status='active' and r.role_key = any(${GUILD_ROLES})`).map((r) => r.id);
     case "staff":

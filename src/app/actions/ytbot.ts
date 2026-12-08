@@ -33,7 +33,7 @@ export async function saveGeneral(_: R, f: FormData): Promise<R> {
   const bad = admins.find((a) => !CHANNEL.test(a));
   if (bad) return fail(`"${bad}" is not a YouTube channel ID (UC…).`);
   const patch = {
-    enabled: on(f, "enabled"), mode, prefix, botName: s(f, "botName", 30) || "Bujjiii", manualVideoId, admins,
+    enabled: on(f, "enabled"), mode, prefix, botName: s(f, "botName", 30) || "PG MANAGER", manualVideoId, admins,
     retentionDays: n(f, "retentionDays", 1, 90, 14),
   };
   await saveYtConfig(patch);
@@ -170,8 +170,8 @@ export async function saveAi(_: R, f: FormData): Promise<R> {
     ai: {
       enabled: on(f, "enabled"), model: s(f, "model", 80), persona, extraRules: s(f, "extraRules", 600),
       replyToGreetings: on(f, "replyToGreetings"), welcomeFirstTimers: on(f, "welcomeFirstTimers"), answerQuestions: on(f, "answerQuestions"),
-      maxRepliesPerMinute: n(f, "maxRepliesPerMinute", 0, 20, 4), perUserCooldownSeconds: n(f, "perUserCooldownSeconds", 0, 3600, 45),
-      minGapSeconds: n(f, "minGapSeconds", 0, 600, 12), maxLength: n(f, "maxLength", 40, 200, 190),
+      maxRepliesPerMinute: n(f, "maxRepliesPerMinute", 0, 20, 4), perUserCooldownSeconds: n(f, "perUserCooldownSeconds", 60, 3600, 60),
+      minGapSeconds: n(f, "minGapSeconds", 0, 600, 12), maxLength: n(f, "maxLength", 40, 150, 150),
     },
   });
   await audit(u.id, "ytbot.settings", "ai");
@@ -322,7 +322,7 @@ export async function saveCoins(_: R, f: FormData): Promise<R> {
   if (wantChance && !cfg.coins.chanceGamesEnabled && !can(u, "ytbot.security")) return fail("Only Super Admin / Owner can enable chance games.");
   await saveYtConfig({
     coins: {
-      enabled: on(f, "enabled"), name: s(f, "name", 30) || "Bujjiii Coins", short: s(f, "short", 6) || "BC",
+      enabled: on(f, "enabled"), name: s(f, "name", 30) || "PG Coins", short: s(f, "short", 6) || "PGC",
       perMessage: n(f, "perMessage", 0, 1000, 2), messageCooldownSeconds: n(f, "messageCooldownSeconds", 0, 3600, 60), firstMessageBonus: n(f, "firstMessageBonus", 0, 10000, 10),
       daily: n(f, "daily", 0, 100000, 50), memberMultiplier: n(f, "memberMultiplier", 1, 10, 2), superChatBonus: n(f, "superChatBonus", 0, 100000, 200),
       newMemberBonus: n(f, "newMemberBonus", 0, 100000, 300), giveEnabled: on(f, "giveEnabled"), giveMax: n(f, "giveMax", 1, 1_000_000, 500),

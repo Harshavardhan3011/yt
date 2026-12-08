@@ -60,8 +60,19 @@ export function normalizeSocial(raw: Record<string, unknown> | null | undefined)
   return out;
 }
 
+export const OFFICIAL_SOCIAL_DEFAULTS = {
+  youtube: "https://www.youtube.com/@PAVANI_GAMING",
+  instagram: "https://www.instagram.com/pavanigaming_27/",
+  discord: "https://discord.gg/3zFZZTAYzC",
+  website: "https://pavanigaming.payxa.in",
+} as const;
+
 export async function getSocial(): Promise<SocialLinks> {
-  return normalizeSocial((await getSetting("social")) as Record<string, unknown> | null);
+  const raw = (await getSetting("social")) as Record<string, unknown> | null;
+  if (!raw || !Object.keys(raw).length) {
+    return normalizeSocial({ ...OFFICIAL_SOCIAL_DEFAULTS });
+  }
+  return normalizeSocial(raw);
 }
 
 /** [key, url, label] for every valid link, in display order (primary platforms first). */

@@ -314,16 +314,44 @@ export async function pollsFor(opts: { visibility: string[]; teamIds?: string[];
   });
 }
 
+/** SQL condition: the user (alias u) is an eligible active fan (not admin/inactive-fan). */
+const isEligibleFanSql = () => sql`
+  u.fan_active = true
+  and exists (select 1 from user_roles f where f.user_id = u.id and f.role_key = 'fan')
+  and not exists (
+    select 1 from user_roles sa
+    join roles r on r.key = sa.role_key
+    where sa.user_id = u.id and (sa.role_key in ('owner','super_admin','admin') or r.rank >= 80)
+  )`;
+
 export async function fanLeaderboard(period: "week" | "month" | "all", limit = 50) {
   if (period === "all")
     return sql<{ user_id: string; display_name: string; avatar_url: string | null; xp: number }[]>`
-      select id as user_id, display_name, avatar_url, xp from users where status = 'active' and xp > 0 order by xp desc limit ${limit}`;
+      select u.id as user_id, u.display_name, u.avatar_url, u.xp from users u
+      where u.status = 'active' and u.xp > 0 and ${isEligibleFanSql()} order by u.xp desc limit ${limit}`;
   const since = period === "week" ? sql`now() - interval '7 days'` : sql`now() - interval '30 days'`;
   return sql<{ user_id: string; display_name: string; avatar_url: string | null; xp: number }[]>`
     select u.id as user_id, u.display_name, u.avatar_url, sum(e.amount)::int as xp
     from xp_events e join users u on u.id = e.user_id
-    where e.created_at >= ${since} and u.status = 'active'
+    where e.created_at >= ${since} and u.status = 'active' and ${isEligibleFanSql()}
     group by u.id having sum(e.amount) > 0 order by xp desc limit ${limit}`;
+}
+
+export type FanLevelRow = { name: string; xp: number; next: number | null; fans: number };
+
+/** How many eligible fans sit in each level (site admins & non-fan accounts excluded). */
+export async function fanLevelDistribution(levels: { name: string; xp?: number; min_xp?: number }[]) {
+  const sorted = [...levels]
+    .map((l) => ({ name: l.name, xp: l.xp ?? l.min_xp ?? 0 }))
+    .sort((a, b) => a.xp - b.xp);
+  const xps = await sql<{ xp: number }[]>`select u.xp from users u where u.status = 'active' and ${isEligibleFanSql()}`;
+  const rows: FanLevelRow[] = sorted.map((l, i) => ({ name: l.name, xp: l.xp, next: sorted[i + 1]?.xp ?? null, fans: 0 }));
+  for (const { xp } of xps) {
+    let idx = 0;
+    for (let i = 0; i < sorted.length; i++) if (xp >= sorted[i].xp) idx = i;
+    if (rows[idx]) rows[idx].fans++;
+  }
+  return { rows, total: xps.length };
 }
 
 export async function comingSoon(kind: "tournament" | "scrim" | "giveaway") {

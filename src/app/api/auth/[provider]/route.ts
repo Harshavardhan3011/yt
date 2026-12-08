@@ -5,6 +5,7 @@ import { encrypt, token } from "@/lib/auth/crypto";
 import { isFirebaseServerConfigured } from "@/lib/firebase/verify";
 import { can, getSession } from "@/lib/auth/session";
 import { YT_OWNER_SCOPE } from "@/lib/ytowner";
+import { YT_ANALYTICS_SCOPE } from "@/lib/ytanalytics-oauth";
 
 export const dynamic = "force-dynamic";
 
@@ -14,19 +15,24 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
   const url = new URL(req.url);
   const next = url.searchParams.get("next") || "";
   const rawMode = url.searchParams.get("mode");
-  const mode = rawMode === "link" ? "link" : rawMode === "ytowner" ? "ytowner" : "login";
+  const mode = rawMode === "link" ? "link" : rawMode === "ytowner" ? "ytowner" : rawMode === "ytanalytics" ? "ytanalytics" : "login";
   if (!isProvider(provider)) return new Response("Unknown provider", { status: 404 });
-  if (mode === "ytowner") {
-    // Owner/Super Admin connects PAVANI's YouTube channel (read-only) so the chat bot can find unlisted & scheduled streams.
-    if (provider !== "google" || !providerConfigured("google")) redirect("/dashboard/admin/ytbot/settings?owner=unavailable");
+  if (mode === "ytowner" || mode === "ytanalytics") {
+    const isAnalytics = mode === "ytanalytics";
+    const backFail = isAnalytics ? "/dashboard/admin/revenue?oauth=unavailable" : "/dashboard/admin/ytbot/settings?owner=unavailable";
+    if (provider !== "google" || !providerConfigured("google")) redirect(backFail);
     const s = await getSession();
-    if (!s || !can(s.user, "ytbot.security")) redirect("/login?next=/dashboard/admin/ytbot/settings");
+    const allowed = isAnalytics
+      ? can(s?.user, "revenue.manage") || can(s?.user, "revenue.view") || can(s?.user, "youtube.analytics")
+      : can(s?.user, "ytbot.security");
+    if (!s || !allowed) redirect(`/login?next=${encodeURIComponent(isAnalytics ? "/dashboard/admin/revenue" : "/dashboard/admin/ytbot/settings")}`);
     const { origin, canonical } = oauthOrigin(req);
     if (!canonical) redirect(`${origin}${url.pathname}${url.search}`);
     const state = token(24);
     const redirectTo = redirectUri("google", origin);
     const jar = await cookies();
-    jar.set("pg_oauth", encrypt(JSON.stringify({ state, provider, mode, redirect: redirectTo, next: "" })), {
+    const safeBack = next.startsWith("/dashboard/") ? next : isAnalytics ? "/dashboard/admin/revenue" : "/dashboard/admin/ytbot/settings";
+    jar.set("pg_oauth", encrypt(JSON.stringify({ state, provider, mode, redirect: redirectTo, next: safeBack })), {
       httpOnly: true,
       sameSite: "lax",
       secure: origin.startsWith("https://"),
@@ -38,7 +44,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
       client_id: process.env.GOOGLE_CLIENT_ID!,
       redirect_uri: redirectTo,
       response_type: "code",
-      scope: YT_OWNER_SCOPE,
+      scope: isAnalytics ? YT_ANALYTICS_SCOPE : YT_OWNER_SCOPE,
       access_type: "offline",
       prompt: "consent select_account",
       state,

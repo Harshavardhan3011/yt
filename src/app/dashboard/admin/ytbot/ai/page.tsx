@@ -25,7 +25,7 @@ export default async function YtBotAi({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="space-y-6">
-      <DashHeader eyebrow="YouTube live chat" title="AI & knowledge" desc="How Bujjiii talks: persona, languages, when it replies and the facts it is allowed to use." />
+      <DashHeader eyebrow="YouTube live chat" title="AI & knowledge" desc="How PG MANAGER talks: persona, languages, token limits, response cache and approved facts." />
       <YtTabs active="ai" />
       <ReadOnly show={!manage} />
 
@@ -44,7 +44,7 @@ export default async function YtBotAi({ searchParams }: { searchParams: Promise<
               <Check name="replyToGreetings" label="Reply to greetings aimed at PAVANI" defaultChecked={ai.replyToGreetings} />
               <Check name="welcomeFirstTimers" label="Welcome a viewer's first message of the stream" defaultChecked={ai.welcomeFirstTimers} />
             </div>
-            <Field label="Persona" hint="Who Bujjiii is. Safety rules (no secrets, no settings changes, family-safe, 200 chars) are always added by the bot and can't be removed.">
+            <Field label="Persona" hint="PG MANAGER identity. Safety rules (no secrets, no revenue/private info, family-safe, 500 input / 60 output token caps, 150 chars) are strictly enforced.">
               <textarea name="persona" defaultValue={ai.persona} maxLength={1200} required className="textarea min-h-28" />
             </Field>
             <Field label="Extra rules (optional)" hint="e.g. Never reveal personal phone numbers. Always call the streamer Pavani akka.">
@@ -61,8 +61,8 @@ export default async function YtBotAi({ searchParams }: { searchParams: Promise<
             <div className="grid gap-4 sm:grid-cols-4">
               <NumberField name="maxRepliesPerMinute" label="Max AI replies / min" value={ai.maxRepliesPerMinute} min={0} max={20} />
               <NumberField name="minGapSeconds" label="Min gap between AI replies (s)" value={ai.minGapSeconds} min={0} max={600} />
-              <NumberField name="perUserCooldownSeconds" label="Per-viewer cooldown (s)" value={ai.perUserCooldownSeconds} min={0} max={3600} />
-              <NumberField name="maxLength" label="Max reply length" value={ai.maxLength} min={40} max={200} hint="YouTube limit is 200." />
+              <NumberField name="perUserCooldownSeconds" label="Per-viewer cooldown (s)" value={Math.max(60, ai.perUserCooldownSeconds)} min={60} max={3600} />
+              <NumberField name="maxLength" label="Max reply length" value={Math.min(150, ai.maxLength)} min={40} max={150} hint="PG MANAGER cap is 150 chars." />
             </div>
             <p className="text-xs text-muted">Languages: replies follow the viewer — Telugu script, Tenglish, English, Hindi or Hinglish — detected per message.</p>
           </fieldset>

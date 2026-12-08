@@ -1,7 +1,7 @@
 import { sql } from "@/lib/db";
 import { safeEqual } from "@/lib/auth/crypto";
 import { audit } from "@/lib/audit";
-import { awardFor, awardYtChatXp } from "@/lib/xp";
+import { awardFor } from "@/lib/xp";
 import { getSettings } from "@/lib/settings";
 import { getChannel, listVideos, upcomingStreams } from "@/lib/youtube";
 import { siteUrl } from "@/lib/utils";
@@ -204,8 +204,6 @@ async function ingest(b: Body) {
   }));
   if (messages.length) {
     await sql`insert into ytbot_messages ${sql(messages)} on conflict (id) do update set route = excluded.route`;
-    // website XP for viewers who linked their YouTube channel (idempotent, capped per day)
-    await awardYtChatXp(messages).catch(() => {});
   }
 
   const outgoing = arr(b.outgoing, 500).map((o: Body) => ({
@@ -267,6 +265,49 @@ async function ingest(b: Body) {
 
   for (const c of arr(b.commandStats, 200) as Body[]) {
     await sql`update ytbot_commands set uses = ${int(c.uses)}, last_used_at = ${ts(c.last_used_at)} where name = ${String(c.name)} and uses <> ${int(c.uses)}`;
+  }
+
+  // Ingest gross paid chat events (Super Chat / Super Sticker / Membership) idempotently into revenue_entries (private; never returned to bot or public)
+  const mapSource = (k: unknown) => {
+    const s = String(k ?? "").toLowerCase();
+    if (s.includes("superchat") || s === "super_chat") return "superchat";
+    if (s.includes("supersticker") || s === "super_sticker") return "supersticker";
+    if (s.includes("gift")) return "gift";
+    if (s.includes("member")) return "membership";
+    return "other";
+  };
+  const revRows = arr(b.revenue, 250)
+    .filter((r: Body) => r && r.id)
+    .map((r: Body) => ({
+      source: mapSource(r.kind ?? r.source),
+      amount_micros: Math.max(0, Number(r.amount_micros) || 0),
+      currency: String(r.currency ?? "INR").slice(0, 8),
+      display: str(r.display, 40),
+      payer: str(r.display_name ?? r.payer, 120),
+      note: str(r.detail ?? r.note, 200),
+      video_id: str(r.video_id, 20),
+      ref: `ytchat:${String(r.id).slice(0, 100)}`,
+      occurred_at: ts(r.published_at ?? r.created_at) ?? new Date(),
+    }));
+  if (revRows.length) {
+    await sql`insert into revenue_entries ${sql(revRows)} on conflict (ref) do nothing`;
+  }
+
+  // Ingest PG MANAGER AI token telemetry (if sent by Bujjiii sync)
+  for (const u of arr(b.aiUsage, 60) as Body[]) {
+    const day = str(u.day, 10);
+    const provider = String(u.provider ?? "gemini").slice(0, 40);
+    const model = String(u.model ?? "unknown").slice(0, 80);
+    if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    await sql`
+      insert into ytbot_ai_usage (day, provider, model, input_tokens, output_tokens, cache_hits, calls, updated_at)
+      values (${day}::date, ${provider}, ${model}, ${int(u.input_tokens)}, ${int(u.output_tokens)}, ${int(u.cache_hits)}, ${int(u.calls)}, now())
+      on conflict (day, provider, model) do update set
+        input_tokens = greatest(ytbot_ai_usage.input_tokens, excluded.input_tokens),
+        output_tokens = greatest(ytbot_ai_usage.output_tokens, excluded.output_tokens),
+        cache_hits = greatest(ytbot_ai_usage.cache_hits, excluded.cache_hits),
+        calls = greatest(ytbot_ai_usage.calls, excluded.calls),
+        updated_at = now()`;
   }
 
   // retention, at most every 6 h

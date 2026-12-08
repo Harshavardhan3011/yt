@@ -2,6 +2,7 @@ import { sql } from "./db";
 import { getKv, setHealth, setKv } from "./settings";
 import { cached, invalidate } from "./cache";
 import { istDay } from "./utils";
+import { getCreatorAccessToken } from "./ytanalytics-oauth";
 
 const API = "https://www.googleapis.com/youtube/v3";
 
@@ -74,28 +75,8 @@ async function trackQuota(units: number) {
         else jsonb_build_object('day', ${day}::text, 'units', ${add}::int) end`;
 }
 
-let tokenCache: { token: string; exp: number } | null = null;
-
-export async function getAccessToken(): Promise<string | null> {
-  if (tokenCache && tokenCache.exp > Date.now() + 60_000) return tokenCache.token;
-  const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, YOUTUBE_REFRESH_TOKEN } = process.env;
-  if (!GOOGLE_CLIENT_ID || !GOOGLE_CLIENT_SECRET || !YOUTUBE_REFRESH_TOKEN) return null;
-  const res = await fetch(process.env.GOOGLE_TOKEN_URI || "https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: GOOGLE_CLIENT_ID,
-      client_secret: GOOGLE_CLIENT_SECRET,
-      refresh_token: YOUTUBE_REFRESH_TOKEN,
-      grant_type: "refresh_token",
-    }),
-    cache: "no-store",
-  });
-  const data = (await res.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
-  await setHealth("yt_oauth", { ok: res.ok, error: data.error_description || data.error || null });
-  if (!res.ok || !data.access_token) return null;
-  tokenCache = { token: data.access_token, exp: Date.now() + (data.expires_in ?? 3600) * 1000 };
-  return tokenCache.token;
+export async function getAccessToken(opts: { forceRefresh?: boolean } = {}): Promise<string | null> {
+  return getCreatorAccessToken(opts);
 }
 
 type YtOpts = { oauth?: boolean; cost?: number };
@@ -175,6 +156,11 @@ export async function syncChannel(): Promise<Channel | null> {
   const data = await yt("channels", params);
   const c = data.items?.[0];
   if (!c) return null;
+  const toNumOrNull = (val: unknown) => {
+    if (val === undefined || val === null || val === "") return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  };
   const banner = c.brandingSettings?.image?.bannerExternalUrl ? `${c.brandingSettings.image.bannerExternalUrl}=w2560-fcrop64=1,00005a57ffffa5a8-k-c0xffffffff-no-nd-rj` : null;
   const ch: Channel = {
     id: c.id,
@@ -183,10 +169,10 @@ export async function syncChannel(): Promise<Channel | null> {
     customUrl: c.snippet?.customUrl ?? null,
     avatar: bestThumb(c.snippet?.thumbnails)?.replace(/=s\d+-/, "=s800-") ?? null,
     banner,
-    subscribers: c.statistics?.hiddenSubscriberCount ? null : Number(c.statistics?.subscriberCount ?? NaN) || null,
+    subscribers: c.statistics?.hiddenSubscriberCount ? null : toNumOrNull(c.statistics?.subscriberCount),
     hiddenSubscribers: !!c.statistics?.hiddenSubscriberCount,
-    views: Number(c.statistics?.viewCount ?? NaN) || null,
-    videos: Number(c.statistics?.videoCount ?? NaN) || null,
+    views: toNumOrNull(c.statistics?.viewCount),
+    videos: toNumOrNull(c.statistics?.videoCount),
     uploadsPlaylist: c.contentDetails?.relatedPlaylists?.uploads ?? null,
     publishedAt: c.snippet?.publishedAt ?? null,
     country: c.snippet?.country ?? null,

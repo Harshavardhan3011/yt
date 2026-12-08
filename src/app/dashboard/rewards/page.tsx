@@ -1,7 +1,7 @@
 import { Award, Crown, Flame, Gavel, Gift, Heart, Shield, Sparkles, Swords, Trophy, Lock } from "lucide-react";
-import { requireUser } from "@/lib/auth/session";
+import { requireFan } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
-import { getSettings, levelFor } from "@/lib/settings";
+import { getFanLevels, getSettings, levelFor } from "@/lib/settings";
 import { DashHeader, Panel, EmptyNote, StatusChip } from "@/components/dash/ui";
 import { ActionButton } from "@/components/dash/form";
 import { claimReward } from "@/app/actions/me";
@@ -12,26 +12,37 @@ const ICONS: Record<string, React.ComponentType<{ className?: string; style?: Re
 };
 const REASONS: Record<string, string> = {
   daily_login: "Daily login", streak_3: "3-day streak bonus", streak_7: "7-day streak bonus", poll_vote: "Voted in a poll",
-  approved_post: "Post approved", approved_fanart: "Fan art approved", event_participation: "Event participation", manual: "Adjusted by team",
-  yt_stream: "Chatted in a live stream", yt_chat: "Active in live chat",
+  approved_post: "Post approved", approved_fanart: "Fan art approved", event_participation: "Event participation",
+  achievement: "Achievement unlocked", manual: "Adjusted by team",
+  yt_stream: "Legacy stream activity", yt_chat: "Legacy chat activity",
 };
 
 export default async function RewardsPage() {
-  const { user: u } = await requireUser("/dashboard/rewards");
-  const [{ levels, features }, badges, rewards, history, rank] = await Promise.all([
-    getSettings(["levels", "features"]),
+  const { user: u } = await requireFan("/dashboard/rewards");
+  const [{ features }, levels, badges, rewards, history, rank] = await Promise.all([
+    getSettings(["features"]),
+    getFanLevels(),
     sql<{ id: string; name: string; description: string; icon: string; color: string; granted_at: Date | null }[]>`
       select b.id, b.name, b.description, b.icon, b.color, ub.granted_at
       from badges b left join user_badges ub on ub.badge_id = b.id and ub.user_id = ${u.id}
       order by ub.granted_at is null, b.name`,
     sql<{ id: string; title: string; description: string; image_url: string | null; min_level_xp: number; stock: number | null; claimed: number; my_status: string | null }[]>`
-      select r.id, r.title, r.description, r.image_url, r.min_level_xp, r.stock,
+      select r.id, r.title, r.description, r.image_url, coalesce(fl.min_xp, r.min_level_xp) as min_level_xp, r.stock,
              (select count(*)::int from reward_claims c where c.reward_id = r.id and c.status <> 'rejected') as claimed,
              (select status from reward_claims c where c.reward_id = r.id and c.user_id = ${u.id}) as my_status
-      from rewards r where r.status = 'published' order by r.min_level_xp`,
+      from rewards r left join fan_levels fl on fl.id = r.min_level_id and fl.enabled = true
+      where r.status = 'published' order by min_level_xp`,
     sql<{ amount: number; reason: string; note: string | null; created_at: Date }[]>`
       select amount, reason, note, created_at from xp_events where user_id = ${u.id} order by created_at desc limit 30`,
-    sql<{ pos: number }[]>`select (count(*) + 1)::int as pos from users where xp > ${u.xp} and status = 'active'`.then((r) => r[0].pos),
+    sql<{ pos: number }[]>`
+      select (count(*) + 1)::int as pos
+      from users u
+      where u.xp > ${u.xp}
+        and u.status = 'active'
+        and u.fan_active = true
+        and exists (select 1 from user_roles f where f.user_id = u.id and f.role_key = 'fan')
+        and not exists (select 1 from user_roles sa where sa.user_id = u.id and sa.role_key in ('owner','super_admin','admin'))
+    `.then((r) => r[0].pos),
   ]);
   const lv = levelFor(u.xp, levels);
   const sorted = [...levels].sort((a, b) => a.xp - b.xp);

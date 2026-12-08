@@ -2,6 +2,7 @@
 import { sql } from "@/lib/db";
 import { actor, fail, ok, type R } from "@/lib/action";
 import { PREF_KEYS, createBroadcast } from "@/lib/notify";
+import { isAdminUser, isFanEligible } from "@/lib/auth/roles";
 import { maybeUpload, uploadFile } from "@/lib/storage";
 import { audit, rateLimit } from "@/lib/audit";
 import { getSetting } from "@/lib/settings";
@@ -160,13 +161,17 @@ export async function removePushDevice(_: R, form: FormData): Promise<R> {
 export async function claimReward(_: R, form: FormData): Promise<R> {
   const u = await actor();
   if (!u) return NEED_LOGIN;
+  if (isAdminUser(u) || !isFanEligible(u)) return fail("Administrative and non-fan accounts cannot claim fan rewards.");
   const features = await getSetting("features");
   if (!features.rewards) return fail("Rewards are paused right now.");
   const id = str(form.get("reward_id"));
-  const r = (await sql<{ id: string; title: string; min_level_xp: number; stock: number | null }[]>`
-    select id, title, min_level_xp, stock from rewards where id = ${id} and status = 'published'`)[0];
+  const r = (await sql<{ id: string; title: string; min_level_xp: number; min_level_id: string | null; req_xp: number | null; stock: number | null }[]>`
+    select r.id, r.title, r.min_level_xp, r.min_level_id, fl.min_xp as req_xp, r.stock
+    from rewards r left join fan_levels fl on fl.id = r.min_level_id and fl.enabled = true
+    where r.id = ${id} and r.status = 'published'`)[0];
   if (!r) return fail("This reward is not available.");
-  if (u.xp < r.min_level_xp) return fail(`You need ${r.min_level_xp} XP to claim this.`);
+  const requiredXp = r.req_xp ?? r.min_level_xp;
+  if (u.xp < requiredXp) return fail(`You need ${requiredXp} XP to claim this.`);
   if (r.stock !== null) {
     const used = (await sql<{ n: number }[]>`select count(*)::int as n from reward_claims where reward_id = ${id} and status <> 'rejected'`)[0].n;
     if (used >= r.stock) return fail("Out of stock.");

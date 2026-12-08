@@ -18,7 +18,7 @@ const WHERE = [
 ];
 
 export default async function SocialLinksPage() {
-  await requirePerm("site.settings", "/dashboard/admin/socials");
+  await requirePerm(["site.settings", "content.manage"], "/dashboard/admin/socials");
   const [raw, history] = await Promise.all([
     getSetting("social").then((v) => (v ?? {}) as Record<string, string>),
     sql<{ created_at: Date; meta: { changed?: string[] }; name: string | null }[]>`
