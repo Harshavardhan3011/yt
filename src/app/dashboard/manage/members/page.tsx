@@ -16,6 +16,7 @@ const YT_STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   revoked: { label: "Revoked", cls: "chip-bad" },
   missing_channel: { label: "Missing", cls: "chip-bad" },
   error: { label: "Error", cls: "chip-warn" },
+  unverified: { label: "Unverified", cls: "chip-warn" },
 };
 
 export default async function MembersPage({

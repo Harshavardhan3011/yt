@@ -7,7 +7,8 @@ import { audit } from "./audit";
 export const YT_MEMBER_SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
 export const REFRESH_COOLDOWN_MS = 2 * 60_000;
 
-export type MemberYoutubeStatus = "connected" | "needs_reconnect" | "revoked" | "missing_channel" | "error";
+/** "connected" = ownership verified with Google; "unverified" = channel URL typed in by the member (never counts as proof). */
+export type MemberYoutubeStatus = "connected" | "needs_reconnect" | "revoked" | "missing_channel" | "error" | "unverified";
 
 export type YoutubeChannelSummary = {
   channelId: string;
@@ -196,14 +197,173 @@ export async function isChannelLinkedToOtherUser(channelId: string, userId: stri
   return rows.length > 0;
 }
 
+export type YoutubeTokenCheckError = "token_invalid" | "wrong_client" | "scope_missing" | "api_disabled" | "temporary";
+
+/**
+ * Firebase's Google sign-in uses the Firebase project's own OAuth web client, whose client ID starts with the
+ * project number. FIREBASE_GOOGLE_CLIENT_ID (optional) pins the exact client.
+ */
+function isFirebaseGoogleClient(azp: string | undefined): boolean {
+  if (!azp) return false;
+  const pinned = process.env.FIREBASE_GOOGLE_CLIENT_ID?.trim();
+  if (pinned) return azp === pinned;
+  const projectNumber =
+    process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID?.trim() ||
+    (process.env.NEXT_PUBLIC_FIREBASE_APP_ID?.split(":")[1] ?? "").trim();
+  return /^\d+$/.test(projectNumber) && azp.startsWith(`${projectNumber}-`) && azp.endsWith(".apps.googleusercontent.com");
+}
+
+/**
+ * Verifies a short-lived Google OAuth ACCESS token (from Firebase GoogleAuthProvider, not the Firebase ID token)
+ * and returns the channels it owns via channels.list(mine=true). The token is used once and never stored.
+ */
+export async function channelsForGoogleAccessToken(
+  accessToken: string,
+): Promise<{ ok: true; channels: YoutubeChannelSummary[] } | { ok: false; error: YoutubeTokenCheckError }> {
+  try {
+    const infoRes = await fetch("https://oauth2.googleapis.com/tokeninfo", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ access_token: accessToken }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (infoRes.status >= 500) return { ok: false, error: "temporary" };
+    const info = (await infoRes.json().catch(() => ({}))) as { azp?: string; aud?: string; scope?: string; expires_in?: string | number };
+    if (!infoRes.ok || Number(info.expires_in ?? 0) <= 0) return { ok: false, error: "token_invalid" };
+    if (!isFirebaseGoogleClient(info.azp ?? info.aud)) return { ok: false, error: "wrong_client" };
+    const scopes = String(info.scope ?? "").split(/\s+/);
+    if (!scopes.includes(YT_MEMBER_SCOPE)) return { ok: false, error: "scope_missing" };
+
+    const chRes = await fetch(
+      "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true&maxResults=50",
+      { headers: { authorization: `Bearer ${accessToken}` }, cache: "no-store", signal: AbortSignal.timeout(8000) },
+    );
+    const chJson = (await chRes.json().catch(() => ({}))) as {
+      items?: GoogleChannelItem[];
+      error?: { errors?: { reason?: string }[] };
+    };
+    if (!chRes.ok) {
+      const reason = chJson.error?.errors?.[0]?.reason ?? "";
+      if (chRes.status === 401) return { ok: false, error: "token_invalid" };
+      if (reason === "accessNotConfigured" || reason === "SERVICE_DISABLED") return { ok: false, error: "api_disabled" };
+      if (reason === "insufficientPermissions") return { ok: false, error: "scope_missing" };
+      return { ok: false, error: "temporary" };
+    }
+    const channels = (chJson.items ?? [])
+      .map(normalizeGoogleChannelItem)
+      .filter((c): c is YoutubeChannelSummary => c !== null);
+    return { ok: true, channels };
+  } catch {
+    return { ok: false, error: "temporary" };
+  }
+}
+
+/** Accepts a channel ID, @handle, or youtube.com /channel/, /@handle or /user/ URL. */
+export function parseYoutubeChannelInput(
+  raw: string,
+): { kind: "id" | "handle" | "username"; value: string } | { error: string } {
+  const input = raw.trim();
+  if (!input || input.length > 200) return { error: "Paste your YouTube channel link." };
+  if (/^UC[A-Za-z0-9_-]{22}$/.test(input)) return { kind: "id", value: input };
+  if (/^@[A-Za-z0-9_.·-]{3,100}$/.test(input)) return { kind: "handle", value: input };
+  let u: URL;
+  try {
+    u = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
+  } catch {
+    return { error: "That doesn't look like a YouTube channel link." };
+  }
+  const host = u.hostname.toLowerCase().replace(/^(www|m)\./, "");
+  if (host !== "youtube.com") return { error: "Use a youtube.com channel link." };
+  const parts = u.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p));
+  if (parts[0] === "channel" && /^UC[A-Za-z0-9_-]{22}$/.test(parts[1] ?? "")) return { kind: "id", value: parts[1] };
+  if (parts[0]?.startsWith("@") && /^@[A-Za-z0-9_.·-]{3,100}$/.test(parts[0])) return { kind: "handle", value: parts[0] };
+  if (parts[0] === "user" && /^[A-Za-z0-9_.-]{1,100}$/.test(parts[1] ?? "")) return { kind: "username", value: parts[1] };
+  if (parts[0] === "c") return { error: "Old /c/ links can't be looked up. Use your @handle or /channel/ link instead." };
+  return { error: "Use your channel link, e.g. youtube.com/@yourhandle." };
+}
+
+/** Public channel lookup with the site's API key (no user authorization involved). */
+async function lookupPublicChannel(
+  q: { kind: "id" | "handle" | "username"; value: string },
+): Promise<YoutubeChannelSummary | null | "unavailable"> {
+  const key = process.env.YOUTUBE_API_KEY;
+  if (!key) return "unavailable";
+  const param = q.kind === "id" ? "id" : q.kind === "handle" ? "forHandle" : "forUsername";
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&${param}=${encodeURIComponent(q.value)}`,
+      { headers: { "x-goog-api-key": key }, cache: "no-store", signal: AbortSignal.timeout(8000) },
+    );
+    if (!res.ok) return "unavailable";
+    const j = (await res.json().catch(() => ({}))) as { items?: GoogleChannelItem[] };
+    return j.items?.[0] ? normalizeGoogleChannelItem(j.items[0]) : null;
+  } catch {
+    return "unavailable";
+  }
+}
+
+/** Manual, UNVERIFIED channel link. Never replaces a Google-verified link and never claims a channel someone else holds. */
+export async function linkManualYoutubeChannel(
+  userId: string,
+  rawInput: string,
+): Promise<{ ok: true; channel: YoutubeChannelSummary } | { ok: false; error: string }> {
+  const parsed = parseYoutubeChannelInput(rawInput);
+  if ("error" in parsed) return { ok: false, error: parsed.error };
+
+  const mine = (
+    await sql<{ status: MemberYoutubeStatus }[]>`select status from youtube_connections where user_id = ${userId} limit 1`
+  )[0];
+  if (mine && mine.status !== "unverified") {
+    return { ok: false, error: "You already have a Google-verified channel. Disconnect it first to add a different one manually." };
+  }
+
+  const channel = await lookupPublicChannel(parsed);
+  if (channel === "unavailable") return { ok: false, error: "Channel lookup is temporarily unavailable. Try again shortly." };
+  if (!channel) return { ok: false, error: "No YouTube channel was found for that link." };
+
+  let saved: Awaited<ReturnType<typeof saveMemberYoutubeConnection>>;
+  try {
+    saved = await saveMemberYoutubeConnection({
+      userId,
+      channel,
+      refreshToken: null,
+      scopes: [],
+      status: "unverified",
+    });
+  } catch (e) {
+    // 23514 = status check constraint: db/013_youtube_unverified.sql has not been applied yet.
+    if ((e as { code?: string }).code === "23514") {
+      return { ok: false, error: "Linking by URL isn't switched on yet. Use Connect with Google instead." };
+    }
+    throw e;
+  }
+  if (!saved.ok) return { ok: false, error: "That YouTube channel is already linked to another PAVANI GAMING account." };
+  return { ok: true, channel };
+}
+
 export async function saveMemberYoutubeConnection(opts: {
   userId: string;
   channel: YoutubeChannelSummary;
   refreshToken: string | null;
   scopes: string[];
+  /** "connected" = ownership verified with Google (default). */
+  status?: "connected" | "unverified";
 }): Promise<{ ok: true } | { ok: false; error: "channel_taken" }> {
-  if (await isChannelLinkedToOtherUser(opts.channel.channelId, opts.userId)) {
-    return { ok: false, error: "channel_taken" };
+  const status = opts.status ?? "connected";
+  const verified = status === "connected";
+  const other = (
+    await sql<{ user_id: string; status: MemberYoutubeStatus }[]>`
+      select user_id, status from youtube_connections
+      where channel_id = ${opts.channel.channelId} and user_id <> ${opts.userId} limit 1`
+  )[0];
+  if (other) {
+    // A verified owner always wins over someone who only typed the channel URL in.
+    if (!verified || other.status !== "unverified") return { ok: false, error: "channel_taken" };
+    await sql`
+      delete from youtube_connections
+      where user_id = ${other.user_id} and channel_id = ${opts.channel.channelId} and status = 'unverified'`;
+    await audit(other.user_id, "youtube.unverified_claim_replaced", opts.channel.channelId, { verifiedBy: opts.userId });
   }
 
   const existing = (
@@ -228,7 +388,7 @@ export async function saveMemberYoutubeConnection(opts: {
       ${opts.userId}, ${opts.channel.channelId}, ${opts.channel.channelTitle}, ${opts.channel.channelHandle},
       ${opts.channel.channelUrl}, ${opts.channel.avatarUrl},
       ${opts.channel.subscriberCount}, ${opts.channel.hiddenSubscriberCount}, ${opts.channel.viewCount}, ${opts.channel.videoCount},
-      'connected', null, ${encRefresh}, ${opts.scopes}, now(), now(), now()
+      ${status}, null, ${encRefresh}, ${opts.scopes}, now(), now(), now()
     )
     on conflict (user_id) do update set
       channel_id = excluded.channel_id,
@@ -240,7 +400,7 @@ export async function saveMemberYoutubeConnection(opts: {
       hidden_subscriber_count = excluded.hidden_subscriber_count,
       view_count = excluded.view_count,
       video_count = excluded.video_count,
-      status = 'connected',
+      status = excluded.status,
       last_error = null,
       -- keep a working refresh token when Google omits a new one, but never carry it over to a different channel
       encrypted_refresh_token = case
@@ -262,13 +422,15 @@ export async function saveMemberYoutubeConnection(opts: {
   }
 
   // Google-verified ownership also counts for live chat (!vote, coins, membership) — but never
-  // overwrites a live-chat link the user (or another user) already has.
-  await sql`
-    insert into ytbot_links (channel_id, user_id, display_name)
-    values (${opts.channel.channelId}, ${opts.userId}, ${opts.channel.channelTitle.slice(0, 80)})
-    on conflict do nothing`.catch(() => {});
+  // overwrites a live-chat link the user (or another user) already has. A typed-in URL proves nothing, so it is skipped.
+  if (verified) {
+    await sql`
+      insert into ytbot_links (channel_id, user_id, display_name)
+      values (${opts.channel.channelId}, ${opts.userId}, ${opts.channel.channelTitle.slice(0, 80)})
+      on conflict do nothing`.catch(() => {});
+  }
 
-  await audit(opts.userId, "youtube.member_connect", opts.channel.channelId, {
+  await audit(opts.userId, verified ? "youtube.member_connect" : "youtube.member_link_unverified", opts.channel.channelId, {
     title: opts.channel.channelTitle,
   });
   return { ok: true };
@@ -445,7 +607,7 @@ export async function refreshMemberYoutubeConnection(userId: string): Promise<{
   if (!row) return { ok: false, error: "No YouTube channel connected." };
 
   const elapsedMs = Date.now() - new Date(row.last_synced_at).getTime();
-  if (row.status === "connected" && elapsedMs < REFRESH_COOLDOWN_MS) {
+  if ((row.status === "connected" || row.status === "unverified") && elapsedMs < REFRESH_COOLDOWN_MS) {
     return {
       ok: true,
       cached: true,
@@ -453,14 +615,39 @@ export async function refreshMemberYoutubeConnection(userId: string): Promise<{
     };
   }
 
+  // Public statistics need no user authorization: ownership was proven once, no token is kept.
   if (!row.encrypted_refresh_token) {
+    const fresh = await lookupPublicChannel({ kind: "id", value: row.channel_id });
+    if (fresh === "unavailable") {
+      return { ok: false, error: "Temporary YouTube Data API issue. Cached stats were kept." };
+    }
+    if (!fresh) {
+      await sql`
+        update youtube_connections
+        set status = case when status = 'unverified' then 'unverified' else 'missing_channel' end,
+            last_error = 'Connected channel was not returned by YouTube.',
+            updated_at = now()
+        where user_id = ${userId}`;
+      return { ok: false, error: "Channel no longer accessible on YouTube. Reconnect or disconnect." };
+    }
+    // An unverified link stays unverified; every other status was Google-verified when it was created.
+    const nextStatus: MemberYoutubeStatus = row.status === "unverified" ? "unverified" : "connected";
     await sql`
       update youtube_connections
-      set status = 'needs_reconnect',
-          last_error = 'Reconnect your channel to refresh live YouTube stats.',
+      set channel_title = ${fresh.channelTitle},
+          channel_handle = ${fresh.channelHandle},
+          channel_url = ${fresh.channelUrl},
+          avatar_url = ${fresh.avatarUrl},
+          subscriber_count = ${fresh.subscriberCount},
+          hidden_subscriber_count = ${fresh.hiddenSubscriberCount},
+          view_count = ${fresh.viewCount},
+          video_count = ${fresh.videoCount},
+          status = ${nextStatus},
+          last_error = null,
+          last_synced_at = now(),
           updated_at = now()
       where user_id = ${userId}`;
-    return { ok: false, error: "Reconnect your YouTube channel to refresh statistics." };
+    return { ok: true, cached: false, connection: await getMemberYoutubeConnection(userId) };
   }
 
   const clientId = process.env.GOOGLE_CLIENT_ID;

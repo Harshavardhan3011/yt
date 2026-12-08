@@ -1,10 +1,13 @@
-import { CheckCircle2, ExternalLink, RefreshCw, ShieldAlert } from "lucide-react";
+import { CheckCircle2, CircleHelp, ExternalLink, ShieldAlert } from "lucide-react";
 import { SocialIcon } from "@/components/site/social-icon";
 import { ActionButton, ActionForm } from "@/components/dash/form";
+import { YoutubeVerifyButton } from "@/components/dash/youtube-verify-button";
+import { isFirebaseConfigured } from "@/lib/firebase/config";
 import {
   cancelYoutubeChannelSelectionAction,
   confirmYoutubeChannelSelectionAction,
   disconnectMemberYoutubeAction,
+  linkManualYoutubeAction,
   refreshMemberYoutubeAction,
   setMemberYoutubeVisibilityAction,
 } from "@/app/actions/youtube-member";
@@ -28,6 +31,7 @@ const STATUS_BADGE: Record<MemberYoutubeConnection["status"], { label: string; c
   revoked: { label: "Authorization revoked", cls: "chip-bad" },
   missing_channel: { label: "Channel missing", cls: "chip-bad" },
   error: { label: "Sync error", cls: "chip-warn" },
+  unverified: { label: "Unverified", cls: "chip-warn" },
 };
 
 type Props = {
@@ -47,7 +51,9 @@ export function YoutubeConnectCard({
   ytError,
   canShowOnProfile = true,
 }: Props) {
-  const connectHref = `/api/auth/google?mode=ytmember&next=${encodeURIComponent(nextPath)}`;
+  const googleReady = isFirebaseConfigured();
+  const unverified = connection?.status === "unverified";
+  const showManual = !pendingSelection && (!connection || unverified);
 
   return (
     <div id="youtube" className="mt-4 rounded-xl border border-line bg-void/40 p-4 space-y-4">
@@ -70,18 +76,40 @@ export function YoutubeConnectCard({
             ) : null}
           </div>
           <p className="text-xs text-muted">
-            {connection
-              ? "Verified read-only channel link (youtube.readonly). Separate from login, analytics, and chatbot credentials."
-              : "Optional. Connect your personal YouTube channel with read-only permission to display a verified badge."}
+            {unverified
+              ? "Linked by channel URL only — not verified. Connect with Google to prove you own it and get the verified badge."
+              : connection
+                ? "Ownership checked once with Google (read-only). No YouTube passwords or tokens are stored. Separate from login, analytics and chatbot credentials."
+                : "Optional. Connect with Google (read-only) to prove you own your channel and show a verified badge. Your website login is not changed."}
           </p>
         </div>
 
-        {!connection && !pendingSelection ? (
-          <a href={connectHref} className="btn btn-fire btn-sm">
-            Connect YouTube
-          </a>
+        {googleReady && !pendingSelection && (!connection || unverified) ? (
+          <YoutubeVerifyButton next={nextPath} />
         ) : null}
       </div>
+
+      {showManual ? (
+        <details className="rounded-xl border border-line bg-panel/40 p-3 text-sm" open={!googleReady || undefined}>
+          <summary className="flex cursor-pointer items-center gap-2 text-xs text-muted">
+            <CircleHelp className="size-3.5" /> {unverified ? "Change the linked channel URL" : "Can't use Google? Link by channel URL (unverified)"}
+          </summary>
+          <ActionForm action={linkManualYoutubeAction} submit="Link channel" submitClass="btn btn-ghost btn-sm" className="mt-3 gap-2">
+            <input
+              name="channel_url"
+              className="input"
+              placeholder="https://www.youtube.com/@yourchannel"
+              inputMode="url"
+              autoComplete="off"
+              required
+              maxLength={200}
+            />
+            <p className="text-xs text-dim">
+              Shown as <b>Unverified</b>. It doesn&apos;t give the verified badge or live chat identity, and a verified owner of the same channel replaces it.
+            </p>
+          </ActionForm>
+        </details>
+      ) : null}
 
       {ytError ? (
         <p className="rounded-xl border border-bad/40 bg-bad/10 px-3 py-2 text-xs text-bad" role="alert">
@@ -91,7 +119,7 @@ export function YoutubeConnectCard({
 
       {ytStatus === "connected" ? (
         <p className="rounded-xl border border-ok/40 bg-ok/10 px-3 py-2 text-xs text-ok" role="status">
-          YouTube channel ownership verified via channels.list(mine=true). Your existing login session stayed active.
+          YouTube channel ownership verified with Google. You stayed signed in with your existing account.
         </p>
       ) : null}
 
@@ -215,7 +243,7 @@ export function YoutubeConnectCard({
             </span>
           </div>
 
-          {canShowOnProfile ? (
+          {canShowOnProfile && connection.status === "connected" ? (
             <div className="rounded-xl border border-line bg-panel/40 p-3">
               <ActionForm
                 action={setMemberYoutubeVisibilityAction}
@@ -245,13 +273,11 @@ export function YoutubeConnectCard({
             <ActionForm action={refreshMemberYoutubeAction} submit="Refresh" submitClass="btn btn-ghost btn-sm" className="gap-2">
               <span className="sr-only">Refresh YouTube channel statistics</span>
             </ActionForm>
-            <a href={connectHref} className="btn btn-ghost btn-sm">
-              <RefreshCw className="size-3.5" /> Reconnect
-            </a>
+            {googleReady && !unverified ? <YoutubeVerifyButton next={nextPath} reconnect /> : null}
             <ActionButton
               action={disconnectMemberYoutubeAction}
               className="btn btn-ghost btn-sm text-bad"
-              confirm="Disconnect your YouTube channel and delete its stored OAuth refresh credential? Your website login session stays active."
+              confirm="Disconnect this YouTube channel from your account? Your website login session stays active."
             >
               Disconnect
             </ActionButton>
