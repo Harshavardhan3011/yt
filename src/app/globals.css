@@ -348,7 +348,7 @@ html.theme-anim, html.theme-anim * { transition: background-color 0.35s ease, bo
   .select option::checkmark { display: none; }
   .select option:hover, .select option:focus-visible { background: color-mix(in oklab, var(--color-ember) 14%, transparent); outline: none; }
   .select option:checked { background: var(--color-ember); color: var(--pg-on-ember); font-weight: 600; }
-  .select option:disabled { color: var(--color-dim); }
+  .select option:disabled, .select option:disabled:checked { color: var(--color-dim); background: transparent; font-weight: 400; }
 }
 
 /* Checkbox / radio in brand colours (the OS default is a grey square) */
