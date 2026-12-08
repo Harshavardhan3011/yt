@@ -45,6 +45,7 @@ const ROLES = [
 
 const XP_LABELS: Record<string, string> = {
   daily_login: "Daily check-in",
+  yt_stream: "Chat in a live stream",
   streak_3: "3-day streak",
   streak_7: "7-day streak",
   poll_vote: "Vote in a poll",

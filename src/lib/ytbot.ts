@@ -78,7 +78,7 @@ export const DEFAULT_YTBOT: YtBotConfig = {
     costs: { list: 5, insert: 50, delete: 50, ban: 50, unban: 50, videos: 1, channels: 1, search: 100 },
   },
   coins: {
-    enabled: true, name: "Bujjiii Coins", short: "BC", perMessage: 2, messageCooldownSeconds: 60, firstMessageBonus: 10, daily: 50, memberMultiplier: 2,
+    enabled: true, name: "PG Coins", short: "PGC", perMessage: 2, messageCooldownSeconds: 60, firstMessageBonus: 10, daily: 50, memberMultiplier: 2,
     superChatBonus: 200, newMemberBonus: 300, giveEnabled: true, giveMax: 500, chanceGamesEnabled: false, maxBet: 100,
   },
   games: { enabled: true, disabled: [], autoStartMinutes: 0, roundSeconds: 45, reward: 25, funCommands: true, userCooldownSeconds: 20 },
@@ -89,12 +89,12 @@ export const DEFAULT_YTBOT: YtBotConfig = {
     aiAssist: false, reviewUncertain: true, warnInChat: true,
   },
   events: {
-    superChat: "Thank you so much {user} for the {amount} Super Chat! 🔥 PAVANI love you! ❤️",
-    superSticker: "Thank you {user} for the {amount} Super Sticker! 🔥",
-    newMember: "Welcome to the family {user}! 🎉 Thanks for becoming a member! 💜",
-    milestone: "{user} — {months} months as a member! Legend! 🏆",
-    gifting: "{user} just gifted {count} memberships! 🎁 Absolute legend!",
-    streamStart: "Bujjiii is here! 🔥 Type !help for commands, !games for fun & !coins for your {coinName}.",
+    superChat: "Awww tq soooo much {user} for the {amount} Super Chat 🥹💖 PAVANI loves you 🫶✨",
+    superSticker: "Tq {user} for the {amount} Super Sticker 🥰💜 So cute ✨",
+    newMember: "Welcome to the PG family {user} 🥳💖 Member ayyinanduku chala chala thanks 🫶✨",
+    milestone: "{user} {months} months member ga unnaru 🥹🏆 Mee love ki thanks 💜✨",
+    gifting: "{user} {count} memberships gift chesaru 🎁🥹 Absolute legend 💖✨",
+    streamStart: "PG MANAGER vachesindi 🥳💜 PAVANI is LIVE! Commands: !help · Links: !socials · Website: !site ✨ Enjoy cheyandi 🫶",
   },
   bridge: { enabled: false, discordChannelId: "", includeBot: false },
 };

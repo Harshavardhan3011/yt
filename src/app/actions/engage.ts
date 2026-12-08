@@ -67,7 +67,7 @@ export async function pollAction(_: R, form: FormData): Promise<R> {
 export async function saveXpConfig(_: R, form: FormData): Promise<R> {
   const a = await actor("xp.manage");
   if (!a) return DENIED;
-  const keys: (keyof XpConfig)[] = ["daily_login", "streak_3", "streak_7", "poll_vote", "approved_post", "approved_fanart", "event_participation"];
+  const keys: (keyof XpConfig)[] = ["daily_login", "streak_3", "streak_7", "poll_vote", "approved_post", "approved_fanart", "event_participation", "yt_chat", "yt_stream", "yt_chat_cap"];
   const next = Object.fromEntries(keys.map((k) => [k, Math.max(0, Math.min(10000, intOrNull(form.get(k)) ?? 0))])) as XpConfig;
   await setSetting("xp", next);
   const levels: Level[] = str(form.get("levels"))

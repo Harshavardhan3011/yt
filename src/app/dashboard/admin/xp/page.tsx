@@ -10,7 +10,9 @@ import { fmtDateTime } from "@/lib/utils";
 const XP_LABELS: Record<string, string> = {
   daily_login: "Daily login (once per IST day)", streak_3: "3-day streak bonus", streak_7: "7-day streak bonus", poll_vote: "Poll vote",
   approved_post: "Approved community post", approved_fanart: "Approved fan art", event_participation: "Event participation",
+  yt_stream: "YouTube live: first chat in a stream", yt_chat: "YouTube live: per 5 min of chatting", yt_chat_cap: "YouTube live: chat XP cap per day",
 };
+const XP_DEFAULTS: Record<string, number> = { yt_chat: 2, yt_stream: 10, yt_chat_cap: 40 };
 const ICONS = ["award", "flame", "crown", "heart", "shield", "swords", "trophy", "sparkles", "gavel", "gift"];
 
 export default async function XpAdmin({ searchParams }: { searchParams: Promise<{ badge?: string }> }) {
@@ -34,7 +36,7 @@ export default async function XpAdmin({ searchParams }: { searchParams: Promise<
         <ActionForm action={saveXpConfig} submit="Save XP rules">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {Object.entries(XP_LABELS).map(([k, label]) => (
-              <Field key={k} label={label}><input name={k} type="number" min={0} defaultValue={xp[k as keyof typeof xp]} className="input" /></Field>
+              <Field key={k} label={label}><input name={k} type="number" min={0} defaultValue={xp[k as keyof typeof xp] ?? XP_DEFAULTS[k] ?? 0} className="input" /></Field>
             ))}
           </div>
           <Field label="Levels" hint="One per line: Name | XP needed. First level must be 0.">

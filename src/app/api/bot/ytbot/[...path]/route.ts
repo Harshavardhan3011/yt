@@ -1,7 +1,7 @@
 import { sql } from "@/lib/db";
 import { safeEqual } from "@/lib/auth/crypto";
 import { audit } from "@/lib/audit";
-import { awardFor } from "@/lib/xp";
+import { awardFor, awardYtChatXp } from "@/lib/xp";
 import { getSettings } from "@/lib/settings";
 import { getChannel, listVideos, upcomingStreams } from "@/lib/youtube";
 import { siteUrl } from "@/lib/utils";
@@ -202,7 +202,11 @@ async function ingest(b: Body) {
     text: str(m.text, 500), type: String(m.type ?? "unknown").slice(0, 40), roles: String(m.roles ?? "").slice(0, 60), route: str(m.route, 60),
     published_at: ts(m.published_at), created_at: ts(m.created_at) ?? new Date(),
   }));
-  if (messages.length) await sql`insert into ytbot_messages ${sql(messages)} on conflict (id) do update set route = excluded.route`;
+  if (messages.length) {
+    await sql`insert into ytbot_messages ${sql(messages)} on conflict (id) do update set route = excluded.route`;
+    // website XP for viewers who linked their YouTube channel (idempotent, capped per day)
+    await awardYtChatXp(messages).catch(() => {});
+  }
 
   const outgoing = arr(b.outgoing, 500).map((o: Body) => ({
     bot_id: int(o.id), video_id: str(o.video_id, 20), text: String(o.text ?? "").slice(0, 300), source: String(o.source ?? "").slice(0, 20),

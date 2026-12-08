@@ -20,7 +20,9 @@ export type Features = {
 export type XpConfig = Record<
   "daily_login" | "streak_3" | "streak_7" | "poll_vote" | "approved_post" | "approved_fanart" | "event_participation",
   number
->;
+> &
+  // YouTube live chat XP (viewers who linked their channel with !link); missing = defaults in lib/xp
+  Partial<Record<"yt_chat" | "yt_stream" | "yt_chat_cap", number>>;
 export type Level = { name: string; xp: number };
 
 export type Creator = {

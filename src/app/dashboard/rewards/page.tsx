@@ -13,6 +13,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string; style?: Re
 const REASONS: Record<string, string> = {
   daily_login: "Daily login", streak_3: "3-day streak bonus", streak_7: "7-day streak bonus", poll_vote: "Voted in a poll",
   approved_post: "Post approved", approved_fanart: "Fan art approved", event_participation: "Event participation", manual: "Adjusted by team",
+  yt_stream: "Chatted in a live stream", yt_chat: "Active in live chat",
 };
 
 export default async function RewardsPage() {

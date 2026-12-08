@@ -51,3 +51,51 @@ export async function awardFor(userId: string, kind: "poll_vote" | "approved_pos
   if (!features?.fan_xp) return 0;
   return awardXp(userId, kind, xp[kind] ?? 0, { ref });
 }
+
+export const YT_XP_DEFAULTS = { yt_chat: 2, yt_stream: 10, yt_chat_cap: 40 } as const;
+const CHAT_WINDOW_MS = 5 * 60_000;
+const COUNTED_TYPES = new Set(["textMessageEvent", "superChatEvent", "superStickerEvent"]);
+
+/**
+ * Website XP for chatting in PAVANI's live streams (only for viewers who linked their YouTube channel with !link).
+ *  - yt_stream: once per stream, the first time they chat in it
+ *  - yt_chat:   once per 5-minute window they are chatting in (spamming does not earn more), up to yt_chat_cap a day
+ * Every award has a unique ref, so re-synced messages never pay twice. Moderated / backlog / bot messages never count.
+ */
+export async function awardYtChatXp(messages: { video_id: string | null; channel_id: string | null; type: string; route: string | null; published_at: Date | null; created_at: Date }[]) {
+  const counted = messages.filter(
+    // route is set once the bot has handled the message; unhandled ones are skipped so a message that
+    // moderation removes a moment later can never earn XP
+    (m) => m.video_id && m.channel_id && m.route && COUNTED_TYPES.has(m.type) && !["self", "backlog", "moderated", "error"].includes(m.route),
+  );
+  if (!counted.length) return 0;
+  const channels = [...new Set(counted.map((m) => m.channel_id!))];
+  const links = await sql<{ channel_id: string; user_id: string }[]>`
+    select l.channel_id, l.user_id from ytbot_links l join users u on u.id = l.user_id
+    where u.status = 'active' and l.channel_id = any(${channels})`;
+  if (!links.length) return 0;
+  const { xp, features } = await config();
+  if (!features?.fan_xp) return 0;
+  const perWindow = xp.yt_chat ?? YT_XP_DEFAULTS.yt_chat;
+  const perStream = xp.yt_stream ?? YT_XP_DEFAULTS.yt_stream;
+  const cap = xp.yt_chat_cap ?? YT_XP_DEFAULTS.yt_chat_cap;
+  const today = istDay();
+  let total = 0;
+  for (const { channel_id, user_id } of links) {
+    const mine = counted.filter((m) => m.channel_id === channel_id);
+    for (const v of new Set(mine.map((m) => m.video_id!))) total += await awardXp(user_id, "yt_stream", perStream, { ref: `yt:${v}` });
+    if (!perWindow || !cap) continue;
+    let earned = (await sql<{ n: number }[]>`
+      select coalesce(sum(amount), 0)::int as n from xp_events
+      where user_id = ${user_id} and reason = 'yt_chat' and ref like ${`yt:${today}:%`}`)[0].n;
+    const windows = new Set(mine.map((m) => `yt:${istDay(m.published_at ?? m.created_at)}:${m.video_id}:${Math.floor((m.published_at ?? m.created_at).getTime() / CHAT_WINDOW_MS)}`));
+    for (const ref of windows) {
+      if (!ref.startsWith(`yt:${today}:`)) continue; // only today's chat counts towards today's cap
+      if (earned + perWindow > cap) break;
+      const got = await awardXp(user_id, "yt_chat", perWindow, { ref });
+      earned += got;
+      total += got;
+    }
+  }
+  return total;
+}
