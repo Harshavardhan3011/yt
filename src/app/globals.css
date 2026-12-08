@@ -309,13 +309,75 @@ html.theme-anim, html.theme-anim * { transition: background-color 0.35s ease, bo
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 .textarea { min-height: 110px; resize: vertical; }
+/* quiet resize grip instead of the OS default */
+.textarea::-webkit-resizer {
+  background: linear-gradient(135deg, transparent 55%, var(--color-line-2) 55% 62%, transparent 62% 72%, var(--color-line-2) 72% 79%, transparent 79%);
+}
 .input:focus, .select:focus, .textarea:focus {
   outline: none;
   border-color: var(--color-ember);
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-ember) 20%, transparent);
 }
 .input::placeholder, .textarea::placeholder { color: var(--color-dim); }
-.check { width: 18px; height: 18px; accent-color: var(--color-ember); }
+
+/* Select: own chevron, themed option list. Browsers with customizable <select> get a fully styled
+   popup; others still get themed option colours instead of the OS default. */
+.select {
+  appearance: none;
+  padding-right: 2.5rem;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23ff6a1a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 16px;
+}
+.select option { background: var(--color-panel); color: var(--color-text); }
+.select option:checked { background: color-mix(in oklab, var(--color-ember) 22%, var(--color-panel)); }
+@supports (appearance: base-select) {
+  .select, .select::picker(select) { appearance: base-select; }
+  .select::picker-icon { display: none; }
+  .select::picker(select) {
+    margin-top: 6px;
+    padding: 6px;
+    border: 1px solid var(--color-line-2);
+    border-radius: 14px;
+    background: var(--color-panel);
+    box-shadow: var(--pg-shadow);
+  }
+  .select option { padding: 0.55rem 0.75rem; border-radius: 9px; background: transparent; }
+  .select option::checkmark { display: none; }
+  .select option:hover, .select option:focus-visible { background: color-mix(in oklab, var(--color-ember) 14%, transparent); outline: none; }
+  .select option:checked { background: var(--color-ember); color: var(--pg-on-ember); font-weight: 600; }
+  .select option:disabled { color: var(--color-dim); }
+}
+
+/* Checkbox / radio in brand colours (the OS default is a grey square) */
+.check {
+  appearance: none;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  display: inline-grid;
+  place-content: center;
+  border: 1.5px solid var(--color-line-2);
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--color-void) 55%, var(--color-panel));
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.check[type="radio"] { border-radius: 999px; }
+.check:hover { border-color: var(--color-ember); }
+.check:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-ember) 25%, transparent); }
+.check:checked { background: var(--color-ember); border-color: var(--color-ember); }
+.check[type="checkbox"]:checked::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--pg-on-ember);
+  clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 22%, 86% 9%, 37% 72%);
+}
+.check[type="radio"]:checked::after { content: ""; width: 7px; height: 7px; border-radius: 999px; background: var(--pg-on-ember); }
+.check:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ── Data table ───────────────────────────────────────────── */
 .tbl { width: 100%; border-collapse: collapse; font-size: 0.88rem; }

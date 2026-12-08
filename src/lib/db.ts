@@ -1,21 +1,19 @@
 import postgres from "postgres";
+import { waitUntil } from "@vercel/functions";
 
 declare global {
   var __pavaniSql: ReturnType<typeof postgres> | undefined;
 }
 
-// Serverless (Vercel): many short-lived instances share Supabase's pooler, so keep each small.
 const serverless = !!process.env.VERCEL;
 
 /**
  * Supabase pooler, same host, two ports:
- * - 6543 transaction mode: a Postgres backend is lent per transaction, so idle or frozen
- *   serverless instances hold none. Prepared statements aren't allowed there (prepare:false).
- * - 5432 session mode: one backend per client connection, capped at the project's pool_size (15).
- *   Suspended Vercel instances keep those slots, which exhausts the pool (EMAXCONNSESSION).
- *
- * Vercel therefore uses transaction mode; a long-running server (local dev, the bot host) uses
- * session mode with prepared statements. DB_POOL_MODE=session|transaction overrides either way.
+ * - 5432 session mode (used): one Postgres backend per client connection, prepared statements work,
+ *   capped at the project's pool_size (15 client connections in total).
+ * - 6543 transaction mode: postgres.js sends each parametrised query as Parse/Describe/Flush and then
+ *   Bind/Execute in a second round trip. Supavisor wedges on that split from Vercel (same region,
+ *   very low latency): those queries never answer and the page hangs. Only via DB_POOL_MODE=transaction.
  *
  * Use the pooler URL (…pooler.supabase.com) on Vercel: the direct db.<ref>.supabase.co host is
  * IPv6-only and Vercel functions can't reach it.
@@ -25,18 +23,20 @@ function resolveUrl() {
   if (!raw) throw new Error("DATABASE_URL is not set");
   const url = new URL(raw);
   if (!url.hostname.endsWith(".pooler.supabase.com")) return { url: raw, prepare: url.port !== "6543" };
-  const mode = process.env.DB_POOL_MODE || (serverless ? "transaction" : "session");
-  url.port = mode === "transaction" ? "6543" : "5432";
-  return { url: url.toString(), prepare: mode !== "transaction" };
+  const transaction = process.env.DB_POOL_MODE === "transaction";
+  url.port = transaction ? "6543" : "5432";
+  return { url: url.toString(), prepare: !transaction };
 }
 
-const IDLE_S = serverless ? 5 : 20;
+// Seconds an unused connection stays open. Short on Vercel so instances release session slots quickly.
+const IDLE_S = serverless ? 2 : 20;
 
 function create() {
   const { url, prepare } = resolveUrl();
   return postgres(url, {
     prepare,
-    max: Number(process.env.DB_POOL_MAX) || (serverless ? 3 : 6),
+    // All instances (and a local dev server) share 15 session slots: keep each small.
+    max: Number(process.env.DB_POOL_MAX) || (serverless ? 2 : 3),
     idle_timeout: IDLE_S,
     connect_timeout: 10,
     connection: { search_path: "pavani,public" },
@@ -48,25 +48,52 @@ function create() {
 export type Sql = ReturnType<typeof postgres>;
 
 /**
- * Vercel freezes an instance between requests. Timers don't run while frozen, so pooled sockets
- * aren't closed by idle_timeout; the network drops them silently, and the next query written to
- * one waits forever (the page never responds). So when an instance has been quiet for longer than
- * idle_timeout, its connections should already be gone: treat any that are left as dead, start a
- * fresh pool, and let the old one close in the background.
+ * Vercel freezes an instance once a request (and its waitUntil work) is done, and timers don't run
+ * while frozen. Two consequences, two guards:
+ * 1. Drain before freeze: after each use, keep the request alive until idle_timeout has closed the
+ *    pool's connections (what @vercel/functions' attachDatabasePool does for `pg`). Otherwise a
+ *    frozen instance keeps its session slots and the pool runs out (EMAXCONNSESSION).
+ * 2. Fresh pool after a freeze: if the instance was quiet longer than idle_timeout yet connections
+ *    are left, they may be dead (the network drops them silently and a query on one never answers),
+ *    so start a new pool and let the old one close in the background.
  */
-function rotatingPool(): Sql {
+function vercelPool(): Sql {
   let pool = create();
   let lastUse = Date.now();
+  let hold: { timer: ReturnType<typeof setTimeout>; done: () => void } | null = null;
+
+  const keepAwake = () => {
+    if (hold) {
+      clearTimeout(hold.timer);
+      hold.done();
+    }
+    let done!: () => void;
+    const p = new Promise<void>((r) => (done = r));
+    // idle_timeout counts from when a query finishes, so leave room for the query itself.
+    const timer = setTimeout(() => {
+      hold = null;
+      done();
+    }, IDLE_S * 1000 + 1500);
+    hold = { timer, done };
+    try {
+      waitUntil(p);
+    } catch {
+      /* outside a request (build, scripts): nothing to keep alive */
+    }
+  };
+
   const current = () => {
     const now = Date.now();
-    if (now - lastUse > IDLE_S * 1000) {
+    if (now - lastUse > IDLE_S * 1000 + 1500) {
       const old = pool;
       pool = create();
       void old.end({ timeout: 5 }).catch(() => {});
     }
     lastUse = now;
+    keepAwake();
     return pool;
   };
+
   return new Proxy(pool, {
     apply: (_target, _this, args) => (current() as unknown as (...a: unknown[]) => unknown)(...args),
     get: (_target, prop) => {
@@ -77,4 +104,4 @@ function rotatingPool(): Sql {
   });
 }
 
-export const sql: Sql = (globalThis.__pavaniSql ??= serverless ? rotatingPool() : create());
+export const sql: Sql = (globalThis.__pavaniSql ??= serverless ? vercelPool() : create());

@@ -67,7 +67,7 @@ export function SiteFooter({ social, channelTitle, avatar }: { social: Record<st
       </div>
       <div
         aria-hidden
-        className="pointer-events-none select-none px-3 pb-[env(safe-area-inset-bottom)] text-center font-display text-[clamp(2.6rem,12.2vw,12.5rem)] font-extrabold leading-[0.78] tracking-[-0.05em] text-transparent [background:linear-gradient(180deg,color-mix(in_oklab,var(--color-text)_12%,transparent),transparent_85%)] [-webkit-background-clip:text] [background-clip:text]"
+        className="pointer-events-none select-none px-3 pb-[env(safe-area-inset-bottom)] text-center font-display text-[clamp(2.6rem,12.2vw,12.5rem)] font-extrabold leading-[0.78] tracking-[-0.05em] text-transparent bg-[linear-gradient(180deg,color-mix(in_oklab,var(--color-text)_12%,transparent),transparent_85%)] bg-clip-text [-webkit-background-clip:text]"
       >
         PAVANI GAMING
       </div>

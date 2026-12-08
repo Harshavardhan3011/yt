@@ -18,7 +18,8 @@ function dbKind() {
     const u = new URL(process.env.DATABASE_URL ?? "");
     const kind = u.hostname.endsWith(".pooler.supabase.com") ? "supabase-pooler" : /^db\..+\.supabase\.co$/.test(u.hostname) ? "supabase-direct (IPv6 only — use the pooler URL)" : "other";
     const region = u.hostname.match(/^aws-\d+-([a-z]+-[a-z]+-\d)\./)?.[1] ?? null;
-    return { kind, region, port: u.port || "5432", has_password: !!u.password };
+    const pool = kind === "supabase-pooler" ? (process.env.DB_POOL_MODE === "transaction" ? "transaction" : "session") : null;
+    return { kind, region, port: u.port || "5432", pool, has_password: !!u.password };
   } catch {
     return { kind: process.env.DATABASE_URL ? "unparseable" : "missing" };
   }
