@@ -69,7 +69,7 @@ export function ScrollFX() {
 
       if (reduce) {
         gsap.set("[data-reveal], [data-stagger] > *, [data-split] .w", { opacity: 1, clearProps: "transform" });
-        document.querySelectorAll<HTMLElement>("[data-count]").forEach((el) => (el.textContent = format(Number(el.dataset.count), el.dataset.format)));
+        document.querySelectorAll<HTMLElement>("[data-count]").forEach((el) => setText(el, format(Number(el.dataset.count), el.dataset.format)));
         return;
       }
 
@@ -145,8 +145,8 @@ export function ScrollFX() {
           duration: 1.8,
           ease: "power3.out",
           scrollTrigger: { trigger: el, start: "top 92%", once: true },
-          onUpdate: () => (el.textContent = format(obj.v, el.dataset.format)),
-          onComplete: () => (el.textContent = format(target, el.dataset.format)),
+          onUpdate: () => setText(el, format(obj.v, el.dataset.format)),
+          onComplete: () => setText(el, format(target, el.dataset.format)),
         });
       });
 
@@ -191,6 +191,20 @@ export function ScrollFX() {
   }, [pathname]);
 
   return null;
+}
+
+/**
+ * Change the counter's existing text node instead of replacing it: React keeps a reference to that
+ * node, and swapping it (textContent = …) makes React's next update or unmount throw
+ * "Failed to execute 'removeChild' on 'Node'".
+ */
+function setText(el: HTMLElement, s: string) {
+  const t = el.firstChild;
+  if (t && t.nodeType === Node.TEXT_NODE && !t.nextSibling) {
+    if (t.nodeValue !== s) t.nodeValue = s;
+  } else if (!el.firstChild) {
+    el.append(s);
+  }
 }
 
 function format(v: number, fmt?: string) {
