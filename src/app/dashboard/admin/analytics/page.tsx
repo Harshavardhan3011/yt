@@ -12,6 +12,7 @@ import {
   fetchLiveAnalytics,
   fetchOverviewAnalytics,
   latestReportingDate,
+  monthlyFromDaily,
   type ReportStatus,
 } from "@/lib/analytics";
 import { refreshAnalyticsAction } from "@/app/actions/revenue";
@@ -42,6 +43,22 @@ function ReportNotice({ status, error }: { status?: ReportStatus; error: string 
       ? "border-bad/40 bg-bad/10 text-bad"
       : "border-warn/40 bg-warn/10 text-warn";
   return <p className={cn("mb-3 rounded-xl border px-3 py-2 text-xs", cls)}>{error}</p>;
+}
+
+/** Minutes → "12.4 h" / "1.2K h" */
+const hoursOf = (min: number) => {
+  const h = min / 60;
+  return h < 10 ? `${h.toFixed(1)} h` : `${compact(Math.round(h))} h`;
+};
+
+/** One stat from one report: says WHY a number is missing instead of a bare "Unavailable". */
+function reportStat<T>(r: { data: T | null; error: string | null; status: ReportStatus }, pick: (d: T) => number | null | undefined, format: (n: number) => string) {
+  if (r.status === "missing_permissions") return { value: "No permission", sub: "Reconnect the creator account with Analytics access" };
+  if (r.status === "not_configured") return { value: "Not connected", sub: "Creator Analytics account isn't connected" };
+  if (r.status === "api_error") return { value: "API error", sub: r.error ?? "YouTube Analytics request failed" };
+  const v = r.data == null ? null : pick(r.data);
+  if (v == null || !Number.isFinite(Number(v))) return { value: "Delayed", sub: "YouTube hasn't finished processing this range" };
+  return { value: format(Number(v)), sub: Number(v) === 0 ? "Confirmed zero for this range" : undefined };
 }
 
 function metricValue(val: unknown, format: (n: number) => string, err: string | null) {
@@ -552,27 +569,96 @@ export default async function AnalyticsPage({
 
           {tab === "live" && liveAnalytics ? (
             <div className="space-y-6">
-              <ReportNotice status={liveAnalytics.liveReport.status} error={liveAnalytics.liveReport.error} />
               {(() => {
-                const lt = liveAnalytics.liveReport.data;
-                const lErr = liveAnalytics.liveReport.error;
-                const peakMax = liveAnalytics.streamRows.reduce((m, s) => Math.max(m, s.concurrent_viewers ?? 0), 0);
+                const la = liveAnalytics;
+                const views = reportStat(la.liveTotals, (d) => d?.views, compact);
+                const watch = reportStat(la.liveTotals, (d) => d?.estimatedMinutesWatched, hoursOf);
+                const avd = reportStat(la.liveTotals, (d) => d?.averageViewDuration, duration);
+                const peaks = Object.values(la.concurrents)
+                  .map((c) => c.data?.peakConcurrentViewers)
+                  .filter((v): v is number => typeof v === "number");
+                const peakMax = peaks.length ? Math.max(...peaks) : null;
+                const cv = la.liveContent;
+                const replayViews =
+                  cv.data && la.liveTotals.data ? Math.max(0, cv.data.views - la.liveTotals.data.views) : null;
                 return (
-                  <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                    <Stat label="Live Stream Views" value={metricValue(lt?.views, compact, lErr)} tone="fire" />
-                    <Stat
-                      label="Live Watch Time"
-                      value={metricValue(lt?.estimatedMinutesWatched, (m) => `${compact(Math.round(m / 60))} h`, lErr)}
-                    />
-                    <Stat label="Avg Live View Duration" value={metricValue(lt?.averageViewDuration, duration, lErr)} />
-                    <Stat
-                      label="Observed Concurrent Peak"
-                      value={peakMax > 0 ? compact(peakMax) : "Unavailable"}
-                      sub="Avg concurrent isn't provided by official v2 reports"
-                    />
-                  </div>
+                  <>
+                    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                      <Stat label="Live Stream Views" value={views.value} sub={views.sub ?? "Watched during the broadcast"} tone="fire" />
+                      <Stat label="Live Watch Time" value={watch.value} sub={watch.sub ?? "During the broadcast"} />
+                      <Stat label="Avg Live View Duration" value={avd.value} sub={avd.sub} />
+                      <Stat
+                        label={live?.status === "live" ? "Watching now" : "Peak concurrent"}
+                        value={
+                          live?.status === "live"
+                            ? compact(live.viewers)
+                            : peakMax != null
+                              ? compact(peakMax)
+                              : "Delayed"
+                        }
+                        sub={
+                          live?.status === "live"
+                            ? "Current concurrent viewers (YouTube Data API)"
+                            : peakMax != null
+                              ? `Highest across the last ${peaks.length} stream${peaks.length === 1 ? "" : "s"}`
+                              : "Not reported yet for recent streams"
+                        }
+                        tone={live?.status === "live" ? "bad" : undefined}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                      <Stat
+                        label="Live content views"
+                        value={reportStat(cv, (d) => d.views, compact).value}
+                        sub={cv.data ? "Broadcast + replay of live streams" : reportStat(cv, (d) => d.views, compact).sub}
+                      />
+                      <Stat
+                        label="Replay views"
+                        value={replayViews != null ? compact(replayViews) : reportStat(cv, (d) => d.views, compact).value}
+                        sub="Live-stream content watched after it ended"
+                      />
+                      <Stat
+                        label="Live content watch time"
+                        value={reportStat(cv, (d) => d.estimatedMinutesWatched, hoursOf).value}
+                        sub={cv.data?.averageViewDuration != null ? `avg ${duration(cv.data.averageViewDuration)} per view` : undefined}
+                      />
+                      <Stat
+                        label="Live engagement"
+                        value={cv.data ? `${compact(cv.data.likes)} likes` : reportStat(cv, (d) => d.likes, compact).value}
+                        sub={cv.data ? `${compact(cv.data.comments)} comments · ${compact(cv.data.shares)} shares · +${compact(cv.data.subscribersGained)} subs` : undefined}
+                      />
+                    </div>
+                  </>
                 );
               })()}
+
+              <div className="grid gap-6 lg:grid-cols-2">
+                <Panel title="Live views per day" desc="Views watched during broadcasts, by day.">
+                  <ReportNotice status={liveAnalytics.liveDaily.status} error={liveAnalytics.liveDaily.error} />
+                  {liveAnalytics.liveDaily.data?.length ? (
+                    <AreaChart
+                      label="Live views"
+                      data={liveAnalytics.liveDaily.data.map((d) => ({ day: String(d.day), value: Number(d.views ?? 0) }))}
+                    />
+                  ) : !liveAnalytics.liveDaily.error ? (
+                    <EmptyNote>No live viewing in this range (or YouTube is still processing it).</EmptyNote>
+                  ) : null}
+                </Panel>
+                <Panel title="Live viewing by month" desc="Daily live rows summed per calendar month.">
+                  <ReportNotice status={liveAnalytics.liveDaily.status} error={liveAnalytics.liveDaily.error} />
+                  {liveAnalytics.liveDaily.data?.length ? (
+                    <BarList
+                      items={monthlyFromDaily(liveAnalytics.liveDaily.data).map((m) => ({
+                        label: new Date(`${m.month}-01T00:00:00Z`).toLocaleString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" }),
+                        value: m.views,
+                        sub: `${hoursOf(m.estimatedMinutesWatched)}${m.averageViewDuration != null ? ` · avg ${duration(m.averageViewDuration)}` : ""}`,
+                      }))}
+                    />
+                  ) : !liveAnalytics.liveDaily.error ? (
+                    <EmptyNote>No monthly live data for this range.</EmptyNote>
+                  ) : null}
+                </Panel>
+              </div>
 
               <div className="grid gap-6 lg:grid-cols-2">
                 <Panel title="Live vs on-demand viewing">
@@ -607,8 +693,12 @@ export default async function AnalyticsPage({
                 </Panel>
               </div>
 
-              <Panel title="Live stream performance & stream history">
-                <ReportNotice status={liveAnalytics.liveVideosReport.status} error={liveAnalytics.liveVideosReport.error} />
+              <Panel
+                title="Live stream performance & stream history"
+                desc="Live = watched during the broadcast; Replay = watched after it ended (selected range). Peak/avg concurrent from YouTube Analytics."
+              >
+                <ReportNotice status={liveAnalytics.liveVideos.status} error={liveAnalytics.liveVideos.error} />
+                <ReportNotice status={liveAnalytics.streamTotals.status} error={liveAnalytics.streamTotals.error} />
                 {liveAnalytics.streamRows.length ? (
                   <TableWrap>
                     <table className="tbl">
@@ -617,15 +707,22 @@ export default async function AnalyticsPage({
                           <th>Stream</th>
                           <th>Date</th>
                           <th>Duration</th>
-                          <th>Live / Total Views</th>
-                          <th>Peak Concurrent</th>
+                          <th>Live views</th>
+                          <th>Replay views</th>
+                          <th>Live watch time</th>
+                          <th>Peak / avg concurrent</th>
                           <th>Engagement</th>
                         </tr>
                       </thead>
                       <tbody>
                         {liveAnalytics.streamRows.map((st) => {
-                          const rep = liveAnalytics.liveVideosReport.data?.find((x) => x.video === st.id);
+                          const rep = liveAnalytics.liveVideos.data?.find((x) => x.video === st.id);
+                          const tot = liveAnalytics.streamTotals.data?.find((x) => x.video === st.id);
+                          const conc = liveAnalytics.concurrents[st.id];
                           const bot = liveAnalytics.botStreamRows.find((b) => b.video_id === st.id);
+                          const liveViews = rep ? Number(rep.views ?? 0) : null;
+                          const replay = tot && liveViews != null ? Math.max(0, Number(tot.views ?? 0) - liveViews) : null;
+                          const noData = liveAnalytics.liveVideos.error ? "Error" : "—";
                           const durSec =
                             st.actual_start && st.actual_end
                               ? Math.max(0, Math.round((new Date(st.actual_end).getTime() - new Date(st.actual_start).getTime()) / 1000))
@@ -642,14 +739,28 @@ export default async function AnalyticsPage({
                                 {fmtDateTime(st.actual_start ?? st.published_at)}
                               </td>
                               <td className="font-mono text-xs">{durSec ? duration(durSec) : "—"}</td>
+                              <td className="font-mono text-xs">{liveViews != null ? num(liveViews) : noData}</td>
+                              <td className="font-mono text-xs">{replay != null ? num(replay) : liveAnalytics.streamTotals.error ? "Error" : "—"}</td>
                               <td className="font-mono text-xs">
-                                {rep?.views != null ? `${num(rep.views)} live` : st.views != null ? num(st.views) : "—"}
+                                {rep ? hoursOf(Number(rep.estimatedMinutesWatched ?? 0)) : noData}
+                                {rep?.averageViewDuration != null ? <div className="text-[11px] text-dim">avg {duration(Number(rep.averageViewDuration))}</div> : null}
                               </td>
                               <td className="font-mono text-xs">
-                                {st.concurrent_viewers != null ? compact(st.concurrent_viewers) : "Unavailable"}
+                                {st.kind === "live" && live?.status === "live" && live.videoId === st.id ? (
+                                  <span className="text-bad">{compact(live.viewers)} now</span>
+                                ) : conc?.data?.peakConcurrentViewers != null ? (
+                                  `${compact(conc.data.peakConcurrentViewers)} / ${conc.data.averageConcurrentViewers != null ? compact(Math.round(conc.data.averageConcurrentViewers)) : "—"}`
+                                ) : conc?.status === "api_error" ? (
+                                  "Error"
+                                ) : conc ? (
+                                  "Delayed"
+                                ) : (
+                                  "—"
+                                )}
                               </td>
                               <td className="text-xs text-muted">
-                                {compact(st.likes)} likes{bot ? ` · ${bot.unique_chatters} chatters · ${bot.messages} msgs` : ""}
+                                {tot ? `${compact(Number(tot.likes ?? 0))} likes · ${compact(Number(tot.comments ?? 0))} comments` : `${compact(st.likes)} likes`}
+                                {bot ? ` · ${bot.unique_chatters} chatters · ${bot.messages} msgs` : ""}
                               </td>
                             </tr>
                           );

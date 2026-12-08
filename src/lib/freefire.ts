@@ -249,9 +249,8 @@ export async function lookupExternalFreeFireUid(uid: string, region: FreeFireReg
       hasKey: Boolean(apiKey),
       configured: false,
       ok: false,
-      error: !apiKey
-        ? "FREEFIRE_API_KEY is not set."
-        : "Set FREEFIRE_API_URL in .env to enable live Free Fire server lookups.",
+      // Public-facing text: never name env vars or config files here.
+      error: "Live Free Fire account lookup isn't available right now.",
       player: null,
     };
   }
@@ -264,7 +263,7 @@ export async function lookupExternalFreeFireUid(uid: string, region: FreeFireReg
       hasKey: true,
       configured: true,
       ok: false,
-      error: "FREEFIRE_API_URL is not a valid URL.",
+      error: "Live Free Fire account lookup isn't available right now.",
       player: null,
     };
   }
@@ -288,12 +287,12 @@ export async function lookupExternalFreeFireUid(uid: string, region: FreeFireReg
     });
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (!res.ok) {
-      const msg = body && typeof body.error === "string" ? body.error : body && typeof body.message === "string" ? body.message : `HTTP ${res.status}`;
+      // Upstream error bodies are not shown to visitors (they can echo keys/URLs).
       return {
         hasKey: true,
         configured: true,
         ok: false,
-        error: res.status === 404 ? "Player UID was not found on this region." : `Free Fire lookup failed (${msg}).`,
+        error: res.status === 404 ? "Player UID was not found on this region." : "Free Fire lookup failed. Try again in a moment.",
         player: null,
       };
     }

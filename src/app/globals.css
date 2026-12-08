@@ -406,6 +406,11 @@ html.theme-anim, html.theme-anim * { transition: background-color 0.35s ease, bo
     border-radius: 14px;
     background: var(--color-panel);
     box-shadow: var(--pg-shadow);
+    max-height: min(22rem, 60vh);
+    /* The picker doesn't pick up ::-webkit-scrollbar, so without this it shows the grey OS bar
+       with arrow buttons. Thin standard scrollbars have no buttons. */
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--color-text) 22%, transparent) transparent;
   }
   .select option { padding: 0.55rem 0.75rem; border-radius: 9px; background: transparent; }
   .select option::checkmark { display: none; }

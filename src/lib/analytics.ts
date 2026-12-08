@@ -70,6 +70,13 @@ export async function queryYtAnalyticsReport(
         "missing_permissions",
       );
     }
+    if (/query is not supported/i.test(msg)) {
+      // Metric/dimension/filter combination outside every documented report. Name the combo so it can be fixed.
+      throw new AnalyticsApiError(
+        `YouTube rejected this metric combination (${params.metrics ?? "?"}${params.dimensions ? ` by ${params.dimensions}` : ""}${params.filters ? ` where ${params.filters}` : ""}).`,
+        "api_error",
+      );
+    }
     throw new AnalyticsApiError(msg, "api_error");
   }
   return { headers: (j.columnHeaders ?? []).map((c) => c.name), rows: j.rows ?? [] };
@@ -166,18 +173,11 @@ export async function fetchContentAnalytics(start: string, end: string, force = 
         ),
       ),
     ),
+    // "Playback details" report: creatorContentType only pairs with views / watch time / avg duration.
     safe(async () =>
       toObjects(
-        await q(
-          {
-            ...base,
-            metrics: "views,estimatedMinutesWatched,averageViewDuration,subscribersGained,likes",
-            dimensions: "creatorContentType",
-            sort: "-views",
-          },
-          { force },
-        ),
-      ),
+        await q({ ...base, metrics: "views,estimatedMinutesWatched,averageViewDuration", dimensions: "creatorContentType" }, { force }),
+      ).sort((a, b) => Number(b.views ?? 0) - Number(a.views ?? 0)),
     ),
     sql<{ kind: string; count: number; total_views: number; total_likes: number; total_comments: number }[]>`
       select kind, count(*)::int as count,
@@ -229,39 +229,85 @@ export async function fetchAudienceAnalytics(start: string, end: string, videoId
   return { traffic, devices, geo, demo, subscribed, dailySubs };
 }
 
+/** YouTube returns creatorContentType in UPPER_SNAKE (LIVE_STREAM); older code used camelCase. */
+export const isLiveStreamType = (v: unknown) => /^(LIVE_STREAM|liveStream)$/.test(String(v ?? ""));
+
+export type LiveTotals = { views: number; estimatedMinutesWatched: number; averageViewDuration: number };
+export type LiveContentTotals = {
+  views: number;
+  estimatedMinutesWatched: number;
+  /** derived: watch time ÷ views (YouTube doesn't sum averages across days) */
+  averageViewDuration: number | null;
+  likes: number;
+  comments: number;
+  shares: number;
+  subscribersGained: number;
+  days: number;
+};
+export type ConcurrentStats = { peakConcurrentViewers: number | null; averageConcurrentViewers: number | null };
+
+const n0 = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/**
+ * Live analytics, split so every request matches one documented YouTube Analytics report:
+ *  - liveOrOnDemand (filter or dimension) only works with views / redViews / estimatedMinutesWatched /
+ *    averageViewDuration ("Playback details" + "Top videos with playback detail filters"). Never with
+ *    likes, comments, shares, subscribers or averageViewPercentage — that combination is what produced
+ *    "The query is not supported".
+ *  - Engagement for live content comes from creatorContentType=LIVE_STREAM rows of the time-based
+ *    report (day + creatorContentType), which covers the broadcast AND its replay.
+ *  - Peak / average concurrent viewers come from the per-video "Concurrent viewers" report.
+ */
 export async function fetchLiveAnalytics(start: string, end: string, force = false) {
-  const [liveReport, liveVsVod, liveVideosReport, streamRows, botStreamRows] = await Promise.all([
+  const range = { startDate: start, endDate: end };
+  const [liveTotals, liveDaily, liveVsVod, liveContent, liveVideos, streamTotals, streamRows, botStreamRows] = await Promise.all([
+    // Views watched DURING broadcasts (liveOrOnDemand==LIVE)
+    safe(async () => {
+      const r = toObjects(await q({ ...range, filters: "liveOrOnDemand==LIVE", metrics: "views,estimatedMinutesWatched,averageViewDuration" }, { force }))[0];
+      return r ? ({ views: n0(r.views), estimatedMinutesWatched: n0(r.estimatedMinutesWatched), averageViewDuration: n0(r.averageViewDuration) } as LiveTotals) : null;
+    }),
     safe(async () =>
-      toObjects(
-        await q(
-          {
-            startDate: start,
-            endDate: end,
-            filters: "liveOrOnDemand==LIVE",
-            metrics: "views,estimatedMinutesWatched,averageViewDuration,likes,comments,shares,subscribersGained",
-          },
-          { force },
-        ),
-      )[0] ?? null,
+      toObjects(await q({ ...range, filters: "liveOrOnDemand==LIVE", metrics: "views,estimatedMinutesWatched,averageViewDuration", dimensions: "day", sort: "day" }, { force })),
     ),
     safe(async () =>
-      toObjects(await q({ startDate: start, endDate: end, metrics: "views,estimatedMinutesWatched,averageViewDuration", dimensions: "liveOrOnDemand" }, { force })),
+      toObjects(await q({ ...range, metrics: "views,estimatedMinutesWatched,averageViewDuration", dimensions: "liveOrOnDemand" }, { force })),
     ),
+    // Live-stream CONTENT (broadcast + replay) with engagement
+    safe(async () => {
+      const rows = toObjects(
+        await q({ ...range, metrics: "views,estimatedMinutesWatched,likes,comments,shares,subscribersGained", dimensions: "day,creatorContentType", sort: "day" }, { force }),
+      ).filter((r) => isLiveStreamType(r.creatorContentType));
+      const t = rows.reduce(
+        (a, r) => ({
+          views: a.views + n0(r.views),
+          estimatedMinutesWatched: a.estimatedMinutesWatched + n0(r.estimatedMinutesWatched),
+          likes: a.likes + n0(r.likes),
+          comments: a.comments + n0(r.comments),
+          shares: a.shares + n0(r.shares),
+          subscribersGained: a.subscribersGained + n0(r.subscribersGained),
+        }),
+        { views: 0, estimatedMinutesWatched: 0, likes: 0, comments: 0, shares: 0, subscribersGained: 0 },
+      );
+      return {
+        ...t,
+        averageViewDuration: t.views > 0 ? Math.round((t.estimatedMinutesWatched * 60) / t.views) : null,
+        days: rows.length,
+      } as LiveContentTotals;
+    }),
+    // Per video: views during the broadcast
     safe(async () =>
       toObjects(
-        await q(
-          {
-            startDate: start,
-            endDate: end,
-            filters: "liveOrOnDemand==LIVE",
-            metrics: "views,estimatedMinutesWatched,averageViewDuration,likes,subscribersGained",
-            dimensions: "video",
-            sort: "-views",
-            maxResults: 20,
-          },
-          { force },
-        ),
+        await q({ ...range, filters: "liveOrOnDemand==LIVE", metrics: "views,estimatedMinutesWatched,averageViewDuration", dimensions: "video", sort: "-views", maxResults: 50 }, { force }),
       ),
+    ),
+    // Per video: all views (live + replay) + engagement, live-stream content only
+    safe(async () =>
+      toObjects(
+        await q(
+          { ...range, metrics: "views,estimatedMinutesWatched,averageViewDuration,likes,comments,subscribersGained", dimensions: "video,creatorContentType", sort: "-views", maxResults: 200 },
+          { force },
+        ),
+      ).filter((r) => isLiveStreamType(r.creatorContentType)),
     ),
     sql<{
       id: string;
@@ -298,7 +344,46 @@ export async function fetchLiveAnalytics(start: string, end: string, force = fal
       order by started_at desc
       limit 30`,
   ]);
-  return { liveReport, liveVsVod, liveVideosReport, streamRows, botStreamRows };
+
+  // Peak / average concurrents for the most recent finished streams (one small request each, cached).
+  const recent = streamRows.filter((s) => s.actual_start && s.kind !== "upcoming").slice(0, 10);
+  const concurrentList = await Promise.all(
+    recent.map(async (s) => {
+      const from = istDay(new Date(s.actual_start!));
+      const to = istDay(s.actual_end ? new Date(s.actual_end) : new Date());
+      const r = await safe(async () => {
+        const row = toObjects(
+          await q({ startDate: from, endDate: to < from ? from : to, filters: `video==${s.id}`, metrics: "peakConcurrentViewers,averageConcurrentViewers" }, { force }),
+        )[0];
+        return row
+          ? ({
+              peakConcurrentViewers: row.peakConcurrentViewers == null ? null : n0(row.peakConcurrentViewers),
+              averageConcurrentViewers: row.averageConcurrentViewers == null ? null : n0(row.averageConcurrentViewers),
+            } as ConcurrentStats)
+          : null;
+      });
+      return [s.id, r] as const;
+    }),
+  );
+  const concurrents = Object.fromEntries(concurrentList) as Record<string, Result<ConcurrentStats | null>>;
+
+  return { liveTotals, liveDaily, liveVsVod, liveContent, liveVideos, streamTotals, concurrents, streamRows, botStreamRows };
+}
+
+/** Sum daily rows into calendar months (YYYY-MM). Avg duration is re-derived from watch time ÷ views. */
+export function monthlyFromDaily(rows: Record<string, any>[]) {
+  const m = new Map<string, { month: string; views: number; estimatedMinutesWatched: number; days: number }>();
+  for (const r of rows) {
+    const k = String(r.day).slice(0, 7);
+    const cur = m.get(k) ?? { month: k, views: 0, estimatedMinutesWatched: 0, days: 0 };
+    cur.views += n0(r.views);
+    cur.estimatedMinutesWatched += n0(r.estimatedMinutesWatched);
+    cur.days += 1;
+    m.set(k, cur);
+  }
+  return [...m.values()]
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .map((x) => ({ ...x, averageViewDuration: x.views > 0 ? Math.round((x.estimatedMinutesWatched * 60) / x.views) : null }));
 }
 
 export async function analyticsBundle(start: string, end: string, videoId?: string) {
@@ -346,6 +431,12 @@ export const TRAFFIC_LABELS: Record<string, string> = {
 };
 
 export const CONTENT_TYPE_LABELS: Record<string, string> = {
+  // values YouTube actually returns
+  VIDEO_ON_DEMAND: "Long-form Videos",
+  SHORTS: "Shorts",
+  LIVE_STREAM: "Live streams",
+  STORY: "Stories",
+  // legacy casing
   videoOnDemand: "Long-form Videos",
   shorts: "Shorts",
   liveStream: "Live streams",

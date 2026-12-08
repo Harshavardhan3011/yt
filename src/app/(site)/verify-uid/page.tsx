@@ -43,7 +43,11 @@ export default async function VerifyUidPage({
       <PageHero
         eyebrow="Free Fire UID checker"
         title="Verify player UID"
-        sub="Check any Free Fire UID against the PAVANI GAMING official guild roster and live Free Fire player lookup."
+        sub={
+          hasKey && hasEndpoint
+            ? "Check any Free Fire UID against the PAVANI GAMING official guild roster and live Free Fire player lookup."
+            : "Check any Free Fire UID against the PAVANI GAMING official guild roster."
+        }
       />
       <section className="mx-auto max-w-5xl px-5 pb-24">
         <UidVerifier
@@ -52,8 +56,7 @@ export default async function VerifyUidPage({
           initialRegion={region}
           initialResult={initialResult}
           initialError={initialError}
-          hasExternalKey={hasKey}
-          hasExternalEndpoint={hasEndpoint}
+          externalEnabled={hasKey && hasEndpoint}
         />
       </section>
     </>

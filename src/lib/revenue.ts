@@ -367,14 +367,28 @@ export async function getRevenueDashboard(opts: {
           startDate: opts.start,
           endDate: opts.end,
           currency,
-          dimensions: "creatorContentType",
+          // creatorContentType + revenue is only documented with a time dimension (day/month);
+          // rows are summed per content type below.
+          dimensions: "day,creatorContentType",
           metrics: "estimatedRevenue,estimatedAdRevenue,views",
-          sort: "-estimatedRevenue",
+          sort: "day",
         },
         force,
       ),
     ),
   ]);
+  if (contentTypeRes.data) {
+    const agg = new Map<string, { creatorContentType: string; estimatedRevenue: number; estimatedAdRevenue: number; views: number }>();
+    for (const r of contentTypeRes.data) {
+      const k = String(r.creatorContentType);
+      const cur = agg.get(k) ?? { creatorContentType: k, estimatedRevenue: 0, estimatedAdRevenue: 0, views: 0 };
+      cur.estimatedRevenue += Number(r.estimatedRevenue) || 0;
+      cur.estimatedAdRevenue += Number(r.estimatedAdRevenue) || 0;
+      cur.views += Number(r.views) || 0;
+      agg.set(k, cur);
+    }
+    contentTypeRes.data = [...agg.values()].sort((a, b) => b.estimatedRevenue - a.estimatedRevenue);
+  }
 
   if (curSummaryRes.state === "missing_permissions" || curSummaryRes.state === "api_error" || curSummaryRes.state === "unavailable") {
     return {

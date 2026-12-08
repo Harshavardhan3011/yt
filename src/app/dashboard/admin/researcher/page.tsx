@@ -54,14 +54,14 @@ export default async function ResearcherPage() {
             <input name="focus" maxLength={60} className="input" placeholder="new update" defaultValue={last?.query.replace(/^free fire ?/, "") ?? ""} />
           </Field>
           <Field label="Language">
-            <select name="language" className="input" defaultValue={last?.language ?? "telugu"}>
+            <select name="language" className="select" defaultValue={last?.language ?? "telugu"}>
               <option value="telugu">Telugu</option>
               <option value="hindi">Hindi</option>
               <option value="english">English</option>
             </select>
           </Field>
           <Field label="Format">
-            <select name="format" className="input" defaultValue={last?.format ?? "all"}>
+            <select name="format" className="select" defaultValue={last?.format ?? "all"}>
               <option value="all">All formats</option>
               <option value="live">Live streams</option>
               <option value="short">Shorts</option>
@@ -142,7 +142,7 @@ export default async function ResearcherPage() {
             <input name="title" required maxLength={120} className="input" placeholder="1v4 clutch challenge with subscribers" />
           </Field>
           <Field label="Format">
-            <select name="format" className="input" defaultValue="Live">
+            <select name="format" className="select" defaultValue="Live">
               <option>Live</option>
               <option>Short</option>
               <option>Long video</option>

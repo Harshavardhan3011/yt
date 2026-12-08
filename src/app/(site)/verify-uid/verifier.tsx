@@ -32,16 +32,15 @@ export function UidVerifier({
   initialRegion = "ind",
   initialResult = null,
   initialError = null,
-  hasExternalKey,
-  hasExternalEndpoint,
+  externalEnabled,
 }: {
   regions: readonly RegionOption[];
   initialUid?: string;
   initialRegion?: string;
   initialResult?: UidVerificationResult | null;
   initialError?: string | null;
-  hasExternalKey: boolean;
-  hasExternalEndpoint: boolean;
+  /** Live Free Fire lookup is set up; when it isn't, that card is simply not shown. */
+  externalEnabled: boolean;
 }) {
   const [uid, setUid] = useState(initialUid);
   const [region, setRegion] = useState(initialRegion);
@@ -94,6 +93,7 @@ export function UidVerifier({
 
   const m = result?.guild.member ?? null;
   const ext = result?.external.player ?? null;
+  const showExternal = Boolean(ext || (externalEnabled && result?.external.configured));
 
   return (
     <div className="space-y-8">
@@ -137,19 +137,9 @@ export function UidVerifier({
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-          <span>Enter a 6–13 digit Free Fire UID to check guild membership and live player stats.</span>
-          <span className="flex items-center gap-2">
-            <span className="chip chip-ok">Guild DB: Live</span>
-            <span className={cn("chip", hasExternalKey && hasExternalEndpoint ? "chip-ok" : "chip-warn")}>
-              {hasExternalKey && hasExternalEndpoint
-                ? "Free Fire API: Connected"
-                : hasExternalKey
-                  ? "Free Fire API: Needs endpoint URL"
-                  : "Free Fire API: Not configured"}
-            </span>
-          </span>
-        </div>
+        <p className="mt-4 text-xs text-muted">
+          Enter a 6–13 digit Free Fire UID to check guild membership{externalEnabled ? " and live player stats" : ""}.
+        </p>
 
         {error ? (
           <p className="mt-4 flex items-center gap-2 rounded-xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad" role="alert">
@@ -173,7 +163,7 @@ export function UidVerifier({
             </button>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className={cn("grid gap-6", showExternal && "lg:grid-cols-2")}>
             {/* ── PAVANI Guild Roster Verification ── */}
             <section className={cn("hud border bg-panel p-6 sm:p-7", m ? "border-ok/40" : "border-line")}>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -297,7 +287,8 @@ export function UidVerifier({
               )}
             </section>
 
-            {/* ── External Free Fire API Lookup ── */}
+            {/* ── External Free Fire API Lookup (only when it is set up) ── */}
+            {showExternal ? (
             <section className={cn("hud border bg-panel p-6 sm:p-7", ext ? "border-ok/40" : "border-line")}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -308,8 +299,6 @@ export function UidVerifier({
                   <span className="chip chip-ok">
                     <Gamepad2 className="size-3.5" /> Verified Live
                   </span>
-                ) : !result.external.configured ? (
-                  <span className="chip chip-warn">Endpoint Required</span>
                 ) : (
                   <span className="chip chip-bad">Not Found</span>
                 )}
@@ -361,16 +350,10 @@ export function UidVerifier({
                   <p className="text-sm leading-relaxed text-muted">
                     {result.external.error || "Live Free Fire lookup did not return an account for this UID."}
                   </p>
-                  {!result.external.configured ? (
-                    <p className="rounded-xl border border-line bg-panel-2/60 px-3.5 py-3 text-xs leading-relaxed text-muted">
-                      Your <code className="font-mono text-text">FREEFIRE_API_KEY</code> is loaded. Add{" "}
-                      <code className="font-mono text-text">FREEFIRE_API_URL</code> in <code className="font-mono text-text">.env</code>{" "}
-                      (e.g. <code className="font-mono text-text">https://your-api.example/player?uid=&#123;uid&#125;&amp;region=&#123;region&#125;</code>) to enable external Free Fire lookups.
-                    </p>
-                  ) : null}
                 </div>
               )}
             </section>
+            ) : null}
           </div>
         </div>
       ) : null}
