@@ -153,7 +153,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
       if (!row) return json({ ok: false, error: "That code is invalid or expired. Get a new one from the website (Dashboard → Security)." });
       const taken = (await sql<{ id: string }[]>`select id from users where discord_id = ${discordId} and id <> ${row.user_id}`)[0];
       if (taken) return json({ ok: false, error: "This Discord account is already linked to another website account." });
-      await sql`update users set discord_id = ${discordId}, discord_username = ${String(body.discord_username ?? "").slice(0, 60)} where id = ${row.user_id}`;
+      await sql`
+        update users
+        set discord_id = ${discordId},
+            discord_username = ${String(body.discord_username ?? "").slice(0, 60)},
+            discord_linked_at = coalesce(discord_linked_at, now()),
+            onboarding_progress = onboarding_progress || jsonb_build_object('discord', true, 'discord_id', ${discordId}, 'last_step', 'discord'),
+            updated_at = now()
+        where id = ${row.user_id}`;
       await sql`insert into audit_log (actor_id, action, target) values (${row.user_id}, 'auth.link_discord', 'bot')`;
       const u = await rolesForDiscord(discordId);
       return json({ ok: true, name: u?.display_name, roles: u?.roles ?? [] });

@@ -16,6 +16,9 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET" || req.mode !== "navigate") return;
+  const url = new URL(req.url);
+  // Never intercept OAuth / auth API navigations so mobile Safari/PWA redirects remain untouched.
+  if (url.pathname.startsWith("/api/")) return;
   event.respondWith(fetch(req).catch(() => caches.match(OFFLINE_URL)));
 });
 

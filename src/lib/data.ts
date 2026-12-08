@@ -142,6 +142,7 @@ export type RosterPlayer = {
   current_rank: string | null;
   highest_rank: string | null;
   stats: Record<string, unknown>;
+  has_verified_youtube: boolean;
 };
 
 /** Every active guildmate with a player profile, leadership first, then by level. */
@@ -149,13 +150,29 @@ export function guildRoster() {
   return cached("data:roster", 60_000, () =>
     sql<RosterPlayer[]>`
       select u.id as user_id, coalesce(u.username, u.id::text) as handle, coalesce(p.ign, u.display_name) as ign, u.avatar_url,
-             p.guild_role, p.ff_level, p.current_rank, p.highest_rank, p.stats
+             p.guild_role, p.ff_level, p.current_rank, p.highest_rank, p.stats,
+             exists (
+               select 1 from youtube_connections yc
+               where yc.user_id = u.id and yc.public_visible = true and yc.status = 'connected'
+             ) as has_verified_youtube
       from player_profiles p join users u on u.id = p.user_id
       where u.status = 'active' and exists (select 1 from user_roles r where r.user_id = u.id and r.role_key = any(${GUILD_ROLE_KEYS}))
       order by case p.guild_role when 'leader' then 0 when 'co_leader' then 1 when 'manager' then 2 else 3 end,
                p.ff_level desc nulls last, p.ign`,
   );
 }
+
+export type PublicYoutubeBadge = {
+  channel_id: string;
+  channel_title: string;
+  channel_handle: string | null;
+  channel_url: string;
+  avatar_url: string | null;
+  subscriber_count: number | null;
+  hidden_subscriber_count: boolean;
+  view_count: number | null;
+  video_count: number | null;
+};
 
 export type PlayerPage = RosterPlayer & {
   display_name: string;
@@ -165,6 +182,7 @@ export type PlayerPage = RosterPlayer & {
   showcase_url: string | null;
   joined: Date;
   badges: { key: string; name: string }[];
+  youtube: PublicYoutubeBadge | null;
 };
 
 /** Public player page by username (or user id). Only active guildmates have one. */
@@ -174,8 +192,21 @@ export async function playerByHandle(handle: string) {
     select u.id as user_id, coalesce(u.username, u.id::text) as handle, coalesce(p.ign, u.display_name) as ign, u.display_name, u.avatar_url,
            p.guild_role, p.ff_level, p.current_rank, p.highest_rank, p.stats, p.bio, p.game_roles, p.achievements, p.showcase_url,
            u.created_at as joined,
-           coalesce((select json_agg(json_build_object('key', b.key, 'name', b.name)) from user_badges ub join badges b on b.id = ub.badge_id where ub.user_id = u.id), '[]') as badges
+           (yc.user_id is not null) as has_verified_youtube,
+           coalesce((select json_agg(json_build_object('key', b.key, 'name', b.name)) from user_badges ub join badges b on b.id = ub.badge_id where ub.user_id = u.id), '[]') as badges,
+           case when yc.user_id is not null then json_build_object(
+             'channel_id', yc.channel_id,
+             'channel_title', yc.channel_title,
+             'channel_handle', yc.channel_handle,
+             'channel_url', yc.channel_url,
+             'avatar_url', yc.avatar_url,
+             'subscriber_count', case when yc.hidden_subscriber_count then null else yc.subscriber_count end,
+             'hidden_subscriber_count', yc.hidden_subscriber_count,
+             'view_count', yc.view_count,
+             'video_count', yc.video_count
+           ) else null end as youtube
     from player_profiles p join users u on u.id = p.user_id
+    left join youtube_connections yc on yc.user_id = u.id and yc.public_visible = true and yc.status = 'connected'
     where u.status = 'active'
       and ${isId ? sql`u.id = ${handle}::uuid` : sql`u.username = ${handle.toLowerCase()}`}
       and exists (select 1 from user_roles r where r.user_id = u.id and r.role_key = any(${GUILD_ROLE_KEYS}))`;

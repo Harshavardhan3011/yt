@@ -1,7 +1,7 @@
 "use server";
 import { sql } from "@/lib/db";
 import { actor, DENIED, fail, ok, type R } from "@/lib/action";
-import { can, type SessionUser } from "@/lib/auth/session";
+import { can, revokeUserSessions, type SessionUser } from "@/lib/auth/session";
 import { hashPassword, tempPassword } from "@/lib/auth/crypto";
 import { audit } from "@/lib/audit";
 import { createBroadcast, notifyUsers } from "@/lib/notify";
@@ -66,7 +66,7 @@ export async function resetMemberPassword(_: R, form: FormData): Promise<R> {
   const r = await sql<{ ff_uid: string | null; display_name: string }[]>`
     update users set password_hash = ${await hashPassword(pw)}, must_change_password = true, updated_at = now() where id = ${id} returning ff_uid, display_name`;
   if (!r[0]) return fail("Member not found.");
-  await sql`delete from sessions where user_id = ${id}`;
+  await revokeUserSessions(id, "guild_password_reset");
   await audit(a.id, "guild.password_reset", id);
   return ok(`Temporary password for ${r[0].display_name}. They must change it on next login.`, { uid: r[0].ff_uid, password: pw });
 }
@@ -79,7 +79,7 @@ export async function setMemberStatus(_: R, form: FormData): Promise<R> {
   if (!["active", "suspended", "deactivated"].includes(status)) return fail("Bad status.");
   if (!(await canTouch(a, id))) return DENIED;
   await sql`update users set status = ${status}, updated_at = now() where id = ${id}`;
-  if (status !== "active") await sql`delete from sessions where user_id = ${id}`;
+  if (status !== "active") await revokeUserSessions(id, `account_${status}`);
   await audit(a.id, "guild.member_status", id, { status });
   invalidate("data:");
   return ok(status === "active" ? "Member activated." : `Member ${status}.`);

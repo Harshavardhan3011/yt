@@ -6,10 +6,14 @@ import { DashHeader, Panel } from "@/components/dash/ui";
 import { ActionButton } from "@/components/dash/form";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { GoogleAuthButton } from "@/components/google-auth-button";
+import { LogoutActionButton } from "@/components/logout-button";
 import { SocialIcon } from "@/components/site/social-icon";
-import { revokeMySession, revokeOtherSessions, unlinkProvider } from "@/app/actions/auth";
+import { revokeAllSessionsAction, revokeMySession, revokeOtherSessions, unlinkProvider } from "@/app/actions/auth";
 import { DiscordCode, EmailChange, TwoFactorManage, YouTubeCode } from "./parts";
 import { unlinkYoutube } from "@/app/actions/ytbot";
+import { getMemberYoutubeConnection, getPendingYoutubeSelection } from "@/lib/youtube-member";
+import { YoutubeConnectCard } from "@/components/dash/youtube-connect-card";
+import { isGuildmate } from "@/lib/dash-nav";
 import { fmtDateTime, timeAgo } from "@/lib/utils";
 
 const ERRORS: Record<string, string> = {
@@ -18,15 +22,21 @@ const ERRORS: Record<string, string> = {
   cancelled: "Linking was cancelled.",
 };
 
-export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ linked?: string; error?: string }> }) {
+export default async function SecurityPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ linked?: string; error?: string; yt?: string; yt_error?: string; yt_select?: string }>;
+}) {
   const sp = await searchParams;
   const s = await requireUser("/dashboard/security");
   const u = s.user;
-  const [sessions, codesLeft, ytLink] = await Promise.all([
+  const [sessions, codesLeft, ytLink, ytConn, pendingYt] = await Promise.all([
     sql<{ id: string; ip: string | null; user_agent: string | null; created_at: Date; last_seen_at: Date }[]>`
-      select id, ip, user_agent, created_at, last_seen_at from sessions where user_id = ${u.id} and expires_at > now() order by last_seen_at desc`,
+      select id, ip, user_agent, created_at, last_seen_at from sessions where user_id = ${u.id} and expires_at > now() and revoked_at is null order by last_seen_at desc`,
     sql<{ n: number }[]>`select count(*)::int as n from recovery_codes where user_id = ${u.id} and used_at is null`.then((r) => r[0].n),
     sql<{ display_name: string | null; linked_at: Date }[]>`select display_name, linked_at from ytbot_links where user_id = ${u.id}`.then((r) => r[0] ?? null).catch(() => null),
+    getMemberYoutubeConnection(u.id).catch(() => null),
+    getPendingYoutubeSelection(sp.yt_select, u.id).catch(() => null),
   ]);
 
   return (
@@ -52,7 +62,10 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         </Panel>
       </div>
 
-      <Panel title="Sign-in methods" desc="Link Google or Discord for one-tap login. Linking Discord also syncs your guild roles in the server.">
+      <Panel
+        title="Linked accounts & sign-in"
+        desc="Connect Google or Discord for one-tap login & role sync, and optionally verify your personal YouTube channel (read-only)."
+      >
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex items-center gap-3 rounded-xl border border-line bg-void/40 p-4">
             <span className="grid size-10 place-items-center rounded-xl border border-line-2 bg-white font-bold text-black">G</span>
@@ -82,7 +95,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
             {u.discord_id ? (
               <ActionButton action={unlinkProvider.bind(null, "discord")} confirm="Unlink Discord? Your server roles will no longer sync.">Unlink</ActionButton>
             ) : (
-              <a href="/api/auth/discord?mode=link&next=/dashboard/security?linked=discord" className="btn btn-ghost btn-sm">Link</a>
+              <a href={`/api/auth/discord?mode=link&next=${encodeURIComponent("/dashboard/security?linked=discord")}`} className="btn btn-ghost btn-sm">Link</a>
             )}
           </div>
         </div>
@@ -92,6 +105,14 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
             <DiscordCode />
           </div>
         ) : null}
+        <YoutubeConnectCard
+          connection={ytConn}
+          pendingSelection={pendingYt ? { rawToken: sp.yt_select!, channels: pendingYt.channels } : null}
+          nextPath="/dashboard/security"
+          ytStatus={sp.yt}
+          ytError={sp.yt_error}
+          canShowOnProfile={isGuildmate(u)}
+        />
       </Panel>
 
       <Panel title="YouTube live chat" desc="Link your YouTube channel to vote in website polls from live chat (!vote) and connect your Bujjiii Coins to this account.">
@@ -106,7 +127,24 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         )}
       </Panel>
 
-      <Panel title="Active sessions" actions={sessions.length > 1 ? <ActionButton action={revokeOtherSessions} confirm="Sign out every other device?">Sign out others</ActionButton> : null}>
+      <Panel
+        title="Active sessions"
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {sessions.length > 1 ? (
+              <ActionButton action={revokeOtherSessions} confirm="Sign out every other device?">
+                Sign out others
+              </ActionButton>
+            ) : null}
+            <LogoutActionButton
+              action={revokeAllSessionsAction}
+              label="Sign out all devices"
+              confirmText="Sign out from ALL devices, including this one?"
+              className="btn btn-ghost btn-sm text-bad"
+            />
+          </div>
+        }
+      >
         <ul className="divide-y divide-line">
           {sessions.map((x) => (
             <li key={x.id} className="flex flex-wrap items-center gap-3 py-3">

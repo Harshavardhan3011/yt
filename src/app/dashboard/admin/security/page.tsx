@@ -17,7 +17,7 @@ export default async function SecurityLog({ searchParams }: { searchParams: Prom
     sql<{ failed24: number; logins24: number; sessions: number; twofa_fail: number; no2fa_staff: number }[]>`
       select (select count(*)::int from audit_log where action = 'auth.login_failed' and created_at > now() - interval '24 hours') as failed24,
              (select count(*)::int from audit_log where action = 'auth.login' and created_at > now() - interval '24 hours') as logins24,
-             (select count(*)::int from sessions where expires_at > now()) as sessions,
+             (select count(*)::int from sessions where expires_at > now() and revoked_at is null) as sessions,
              (select count(*)::int from audit_log where action = 'auth.2fa_failed' and created_at > now() - interval '24 hours') as twofa_fail,
              (select count(distinct u.id)::int from users u join user_roles ur on ur.user_id = u.id join roles r on r.key = ur.role_key where r.requires_2fa and not u.totp_enabled) as no2fa_staff`.then((r) => r[0]),
   ]);

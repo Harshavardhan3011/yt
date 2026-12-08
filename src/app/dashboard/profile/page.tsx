@@ -8,19 +8,28 @@ import { ActionButton, ActionForm, Field } from "@/components/dash/form";
 import { RankTiles } from "@/components/site/rank-card";
 import { postGameUpdate, removeGameUpdate, updatePlayerProfile, updateProfile, updateShowoff } from "@/app/actions/me";
 import { playerUpdates } from "@/lib/data";
+import { getMemberYoutubeConnection, getPendingYoutubeSelection } from "@/lib/youtube-member";
+import { YoutubeConnectCard } from "@/components/dash/youtube-connect-card";
 import { cleanStats, FF_ROLE_BADGES } from "@/lib/player";
 import { timeAgo } from "@/lib/utils";
 
-export default async function ProfilePage() {
+export default async function ProfilePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ yt?: string; yt_error?: string; yt_select?: string }>;
+}) {
+  const sp = await searchParams;
   const { user: u } = await requireUser("/dashboard/profile");
   const guild = isGuildmate(u);
-  const [p, rec, updates] = await Promise.all([
+  const [p, rec, updates, ytConn, pendingYt] = await Promise.all([
     guild
       ? sql<{ ign: string; ff_level: number | null; current_rank: string | null; highest_rank: string | null; game_roles: string[]; bio: string | null; guild_role: string; stats: unknown; showcase_url: string | null }[]>`
           select ign, ff_level, current_rank, highest_rank, game_roles, bio, guild_role, stats, showcase_url from player_profiles where user_id = ${u.id}`.then((r) => r[0])
       : Promise.resolve(undefined),
     getSetting("recruitment"),
     guild ? playerUpdates(u.id, { visibility: ["public", "guild"], includePending: true, limit: 10 }) : Promise.resolve([]),
+    getMemberYoutubeConnection(u.id).catch(() => null),
+    getPendingYoutubeSelection(sp.yt_select, u.id).catch(() => null),
   ]);
   const stats = cleanStats(p?.stats);
   const handle = u.username ?? u.id;
@@ -88,6 +97,14 @@ export default async function ProfilePage() {
               <textarea name="bio" maxLength={400} defaultValue={p?.bio ?? ""} className="textarea" />
             </Field>
           </ActionForm>
+          <YoutubeConnectCard
+            connection={ytConn}
+            pendingSelection={pendingYt ? { rawToken: sp.yt_select!, channels: pendingYt.channels } : null}
+            nextPath="/dashboard/profile"
+            ytStatus={sp.yt}
+            ytError={sp.yt_error}
+            canShowOnProfile={guild}
+          />
         </Panel>
       ) : null}
 

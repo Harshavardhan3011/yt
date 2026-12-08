@@ -6,6 +6,7 @@ import { audit } from "@/lib/audit";
 import { invalidate } from "@/lib/cache";
 import { CMS_KINDS, CONTENT_STATUSES, ALL_PERMISSIONS } from "@/lib/cms";
 import { syncFanEligibility, SITE_ADMIN_ROLES } from "@/lib/auth/access";
+import { revokeUserSessions } from "@/lib/auth/session";
 import { maybeUpload } from "@/lib/storage";
 import { getSetting, setSetting, type Creator, type DiscordConfig, type Features, type Recruitment } from "@/lib/settings";
 import { syncChannel, syncPlaylists, syncUploads } from "@/lib/youtube";
@@ -174,26 +175,26 @@ export async function adminUserAction(_: R, form: FormData): Promise<R> {
     case "activate": {
       const status = op === "activate" ? "active" : op === "suspend" ? "suspended" : "deactivated";
       await sql`update users set status = ${status} where id = ${id}`;
-      if (status !== "active") await sql`delete from sessions where user_id = ${id}`;
+      if (status !== "active") await revokeUserSessions(id, `account_${status}`);
       await audit(a.id, `users.${op}`, id);
       return ok(`User ${status}.`);
     }
     case "reset_password": {
       const pw = tempPassword();
       const r = await sql<{ ff_uid: string | null }[]>`update users set password_hash = ${await hashPassword(pw)}, must_change_password = true where id = ${id} returning ff_uid`;
-      await sql`delete from sessions where user_id = ${id}`;
+      await revokeUserSessions(id, "admin_password_reset");
       await audit(a.id, "users.reset_password", id);
       return ok("Temporary password created. Share it privately — shown once.", { uid: r[0]?.ff_uid, password: pw });
     }
     case "reset_2fa": {
       await sql`update users set totp_enabled = false, totp_secret = null where id = ${id}`;
       await sql`delete from recovery_codes where user_id = ${id}`;
-      await sql`delete from sessions where user_id = ${id}`;
+      await revokeUserSessions(id, "admin_2fa_reset");
       await audit(a.id, "users.reset_2fa", id);
       return ok("2FA reset. They'll set it up again on next login if their role requires it.");
     }
     case "signout": {
-      await sql`delete from sessions where user_id = ${id}`;
+      await revokeUserSessions(id, "admin_signout");
       await audit(a.id, "users.signout", id);
       return ok("Signed out everywhere.");
     }

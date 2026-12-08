@@ -1,9 +1,12 @@
 "use client";
-import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
+import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import {
+  browserLocalPersistence,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  setPersistence,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -12,27 +15,34 @@ import {
 } from "firebase/auth";
 import { firebaseConfig, isFirebaseConfigured } from "./config";
 
-const PENDING_KEY = "pg_firebase_google_pending";
-
-type PendingRedirect = {
-  mode: "login" | "link";
-  next: string;
-  at: number;
-};
+const PENDING_KEY = "pg:fb:pending";
+const RESTORE_BLOCK_KEY = "pg:fb:restore_blocked";
 
 export type GoogleAuthResult =
-  | { ok: true; redirectTo: string }
-  | { ok: false; cancelled?: boolean; redirected?: boolean; error?: string };
+  | { ok: true; redirectTo: string; redirected?: false }
+  | { ok: false; redirected?: boolean; transient?: boolean; error?: string };
 
-function getFirebaseAuth(): Auth {
-  if (!isFirebaseConfigured()) {
-    throw new Error("Firebase Google sign-in is not configured.");
+function getFirebaseApp(): FirebaseApp {
+  if (!getApps().length) {
+    return initializeApp(firebaseConfig);
   }
-  const app: FirebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
-  return getAuth(app);
+  return getApp();
 }
 
-function createGoogleProvider() {
+export function getFirebaseAuth(): Auth {
+  return getAuth(getFirebaseApp());
+}
+
+/** Prefer IndexedDB persistence (keeps tokens out of localStorage while persisting across browser restarts). */
+async function ensurePersistence(auth: Auth) {
+  try {
+    await setPersistence(auth, indexedDBLocalPersistence);
+  } catch {
+    await setPersistence(auth, browserLocalPersistence).catch(() => {});
+  }
+}
+
+function makeProvider() {
   const provider = new GoogleAuthProvider();
   provider.addScope("email");
   provider.addScope("profile");
@@ -40,106 +50,182 @@ function createGoogleProvider() {
   return provider;
 }
 
-function mapFirebaseError(err: unknown): { cancelled?: boolean; error: string } {
-  const code = typeof err === "object" && err && "code" in err ? String((err as { code?: unknown }).code) : "";
-  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-    return { cancelled: true, error: "Sign-in cancelled." };
+function readPending(): { mode: "login" | "link"; next: string; at: number } | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(PENDING_KEY);
+    const parsed = JSON.parse(raw) as { mode?: "login" | "link"; next?: string; at?: number };
+    if (!parsed.at || Date.now() - parsed.at > 15 * 60_000) return null;
+    return { mode: parsed.mode === "link" ? "link" : "login", next: parsed.next || "/dashboard", at: parsed.at };
+  } catch {
+    return null;
   }
-  if (code === "auth/unauthorized-domain") {
-    return { error: "This domain is not authorized in Firebase Authentication settings." };
-  }
-  if (code === "auth/operation-not-allowed") {
-    return { error: "Google sign-in is not enabled in Firebase Authentication." };
-  }
-  if (code === "auth/network-request-failed") {
-    return { error: "Network error reaching Google. Check your connection and try again." };
-  }
-  if (code === "auth/user-disabled") {
-    return { error: "This Google account is disabled." };
-  }
-  const msg = err instanceof Error && err.message ? err.message : "";
-  if (msg && !msg.startsWith("Firebase:")) return { error: msg };
-  return { error: "Google sign-in failed. Please try again." };
 }
 
-async function exchangeCredential(cred: UserCredential, mode: "login" | "link", next: string): Promise<GoogleAuthResult> {
+function savePending(mode: "login" | "link", next: string) {
+  try {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ mode, next, at: Date.now() }));
+  } catch {}
+}
+
+export async function signOutFirebase() {
+  try {
+    sessionStorage.removeItem(PENDING_KEY);
+    sessionStorage.removeItem(RESTORE_BLOCK_KEY);
+  } catch {}
+  if (!isFirebaseConfigured()) return;
+  try {
+    const auth = getFirebaseAuth();
+    await signOut(auth);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function exchangeCredential(
+  cred: UserCredential,
+  mode: "login" | "link" | "restore",
+  next: string,
+): Promise<GoogleAuthResult> {
   const auth = getFirebaseAuth();
   try {
     const idToken = await cred.user.getIdToken();
     const res = await fetch("/api/auth/firebase", {
       method: "POST",
       headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
       body: JSON.stringify({ idToken, mode, next }),
     });
     const data = (await res.json().catch(() => ({}))) as { ok?: boolean; redirectTo?: string; error?: string };
     if (!res.ok || !data.ok || !data.redirectTo) {
+      if (res.status >= 500) {
+        return { ok: false, transient: true, error: data.error || "Temporary server issue. Try again shortly." };
+      }
+      if (res.status === 401 || res.status === 403 || res.status === 409) {
+        await signOut(auth).catch(() => {});
+      }
       return { ok: false, error: data.error || "Sign-in with Google failed. Try again." };
     }
-    return { ok: true, redirectTo: data.redirectTo };
-  } finally {
-    await signOut(auth).catch(() => {});
-  }
-}
-
-export async function signInWithGoogle(mode: "login" | "link", next: string): Promise<GoogleAuthResult> {
-  try {
-    const auth = getFirebaseAuth();
-    const provider = createGoogleProvider();
     try {
-      const cred = await signInWithPopup(auth, provider);
-      return await exchangeCredential(cred, mode, next);
-    } catch (err) {
-      const code = typeof err === "object" && err && "code" in err ? String((err as { code?: unknown }).code) : "";
-      if (code === "auth/popup-blocked") {
-        sessionStorage.setItem(PENDING_KEY, JSON.stringify({ mode, next, at: Date.now() } satisfies PendingRedirect));
-        await signInWithRedirect(auth, provider);
-        return { ok: false, redirected: true };
-      }
-      throw err;
-    }
-  } catch (err) {
-    const mapped = mapFirebaseError(err);
-    return { ok: false, cancelled: mapped.cancelled, error: mapped.cancelled ? undefined : mapped.error };
+      sessionStorage.removeItem(RESTORE_BLOCK_KEY);
+    } catch {}
+    return { ok: true, redirectTo: data.redirectTo };
+  } catch {
+    return { ok: false, transient: true, error: "Temporary network error while verifying Google sign-in." };
   }
 }
 
-let inflightRedirect: Promise<GoogleAuthResult | null> | null = null;
+function humanError(err: unknown): string {
+  const code = (err as { code?: string })?.code ?? "";
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+    return "Google sign-in was cancelled.";
+  }
+  if (code === "auth/account-exists-with-different-credential") {
+    return "An account already exists with this email using a different sign-in method.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "Network error while contacting Google. Check your connection and try again.";
+  }
+  if (code === "auth/unauthorized-domain") {
+    return "This domain is not authorized in Firebase Authentication.";
+  }
+  return "Google sign-in failed. Please try again.";
+}
 
+function shouldFallbackToRedirect(err: unknown): boolean {
+  const code = (err as { code?: string })?.code ?? "";
+  return (
+    code === "auth/popup-blocked" ||
+    code === "auth/operation-not-supported-in-this-web-storage-environment" ||
+    code === "auth/internal-error"
+  );
+}
+
+/** Completes any in-flight redirect sign-in on page load. Returns null when there was no pending redirect. */
 export async function finishGoogleRedirect(): Promise<GoogleAuthResult | null> {
   if (!isFirebaseConfigured()) return null;
-  let pendingRaw: string | null = null;
   try {
-    pendingRaw = sessionStorage.getItem(PENDING_KEY);
-  } catch {
-    return null;
+    const auth = getFirebaseAuth();
+    await ensurePersistence(auth);
+    const cred = await getRedirectResult(auth);
+    const pending = readPending();
+    if (!cred) return null;
+    return await exchangeCredential(cred, pending?.mode ?? "login", pending?.next ?? "/dashboard");
+  } catch (err) {
+    readPending();
+    return { ok: false, error: humanError(err) };
   }
-  if (!pendingRaw) return null;
+}
 
-  let pending: PendingRedirect;
+/** Restores website session from persisted Firebase Google Auth on site reopen without overwriting an existing website session. */
+export async function restoreFirebaseSession(next = "/dashboard"): Promise<GoogleAuthResult | null> {
+  if (!isFirebaseConfigured()) return null;
   try {
-    pending = JSON.parse(pendingRaw) as PendingRedirect;
-  } catch {
-    sessionStorage.removeItem(PENDING_KEY);
-    return null;
-  }
-  if (!pending.at || Date.now() - pending.at > 10 * 60_000) {
-    sessionStorage.removeItem(PENDING_KEY);
-    return null;
-  }
+    if (sessionStorage.getItem(RESTORE_BLOCK_KEY) === "1") return null;
+  } catch {}
 
-  inflightRedirect ??= (async () => {
-    try {
-      const auth = getFirebaseAuth();
-      const cred = await getRedirectResult(auth);
-      sessionStorage.removeItem(PENDING_KEY);
-      if (!cred) return null;
-      return await exchangeCredential(cred, pending.mode, pending.next);
-    } catch (err) {
-      sessionStorage.removeItem(PENDING_KEY);
-      const mapped = mapFirebaseError(err);
-      return { ok: false, cancelled: mapped.cancelled, error: mapped.cancelled ? undefined : mapped.error };
+  try {
+    const auth = getFirebaseAuth();
+    await ensurePersistence(auth);
+    await auth.authStateReady();
+    const user = auth.currentUser;
+    if (!user) return null;
+    const isGoogle = user.providerData.some((p) => p.providerId === "google.com");
+    if (!isGoogle) return null;
+
+    const idToken = await user.getIdToken();
+    const res = await fetch("/api/auth/firebase", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+      body: JSON.stringify({ idToken, mode: "restore", next }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      redirectTo?: string;
+      restored?: boolean;
+      error?: string;
+    };
+    if (res.status >= 500) {
+      return { ok: false, transient: true, error: "Temporary connection issue while restoring your session." };
     }
-  })();
+    if (!res.ok || !data.ok) {
+      try {
+        sessionStorage.setItem(RESTORE_BLOCK_KEY, "1");
+      } catch {}
+      if (res.status === 403 || res.status === 401) {
+        await signOut(auth).catch(() => {});
+      }
+      return { ok: false, error: data.error };
+    }
+    if (!data.redirectTo) return null;
+    return { ok: true, redirectTo: data.redirectTo };
+  } catch {
+    return { ok: false, transient: true, error: "Temporary connection issue while checking Google session." };
+  }
+}
 
-  return inflightRedirect;
+/** Starts Firebase Google sign-in/linking (popup first with persistent IndexedDB/local auth, redirect fallback). */
+export async function signInWithGoogle(mode: "login" | "link" = "login", next = "/dashboard"): Promise<GoogleAuthResult> {
+  if (!isFirebaseConfigured()) {
+    return { ok: false, error: "Firebase Google authentication is not configured." };
+  }
+  const auth = getFirebaseAuth();
+  await ensurePersistence(auth);
+  const provider = makeProvider();
+
+  try {
+    const cred = await signInWithPopup(auth, provider);
+    return await exchangeCredential(cred, mode, next);
+  } catch (err) {
+    if (shouldFallbackToRedirect(err)) {
+      savePending(mode, next);
+      await signInWithRedirect(auth, provider);
+      return { ok: false, redirected: true };
+    }
+    return { ok: false, error: humanError(err) };
+  }
 }

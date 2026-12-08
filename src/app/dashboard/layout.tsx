@@ -6,6 +6,7 @@ import { roleBadgesFor, topRoleKey } from "@/lib/auth/roles";
 import { sql } from "@/lib/db";
 import { Sidebar } from "./sidebar";
 import { kickJobs } from "@/lib/kick";
+import { SessionKeepAlive } from "@/components/session-keepalive";
 
 export const metadata = { title: "Dashboard", robots: { index: false } };
 
@@ -34,6 +35,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
       <main className="relative lg:pl-[17.5rem]">
         <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-10 lg:py-12">{children}</div>
       </main>
+      <SessionKeepAlive />
     </div>
   );
 }

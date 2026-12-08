@@ -198,6 +198,9 @@ export default async function GuildPage() {
                     {st.mode ? <span className="chip">{st.mode}{st.points ? ` ${st.points}` : ""}</span> : null}
                     {st.heroic ? <span className="chip chip-fire">Heroic ×{st.heroic}</span> : null}
                     {st.role ? <span className="chip">{st.role}</span> : null}
+                    {p.has_verified_youtube ? (
+                      <span className="chip border-[#FF4E45]/40 bg-[#FF0000]/10 text-[#FF6B6B]">YouTube ✓</span>
+                    ) : null}
                   </div>
                 </Link>
               );

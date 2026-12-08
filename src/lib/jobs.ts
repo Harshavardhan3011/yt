@@ -210,6 +210,10 @@ export async function publishScheduled() {
   }
   // free stuck discord claims so the bot can retry after a restart
   await sql`update discord_outbox set status = 'pending' where status = 'claimed' and claimed_at < now() - interval '2 minutes'`;
+  // prune stale OAuth state records and long-expired/revoked session history
+  await sql`delete from oauth_states where expires_at < now() - interval '1 day'`;
+  await sql`delete from youtube_pending_selections where expires_at < now() - interval '1 hour'`;
+  await sql`delete from sessions where coalesce(revoked_at, expires_at) < now() - interval '14 days'`;
 }
 
 // ───────────────────────── scheduler ─────────────────────────

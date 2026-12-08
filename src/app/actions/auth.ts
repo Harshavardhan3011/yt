@@ -10,7 +10,11 @@ import {
   destroySession,
   getRawSession,
   markMfaPassed,
+  revokeUserSessions,
+  rotateSession,
 } from "@/lib/auth/session";
+import { syncDiscordMemberRoles } from "@/lib/discord-sync";
+import { shouldUseSecureCookie } from "@/lib/auth/cookie";
 import { decrypt, encrypt, hashPassword, passwordProblem, token, verifyPassword, hmac, safeEqual } from "@/lib/auth/crypto";
 import { issueOtp, verifyOtp } from "@/lib/auth/otp";
 import { newTotpSecret, otpauthUri, verifyTotp } from "@/lib/auth/totp";
@@ -79,7 +83,7 @@ export async function loginAction(_: R, form: FormData): Promise<R> {
     redirect(`/verify?email=${encodeURIComponent(u.email)}&next=${encodeURIComponent(next)}`);
   }
   const totp = (await sql<{ totp_enabled: boolean }[]>`select totp_enabled from users where id = ${u.id}`)[0].totp_enabled;
-  await createSession(u.id, !totp);
+  await createSession(u.id, !totp, { authMethod: mode });
   await audit(u.id, "auth.login", null, { mode });
   return afterLogin(u.id, next);
 }
@@ -142,7 +146,7 @@ export async function verifyEmailAction(_: R, form: FormData): Promise<R> {
   if (!u) return { error: "Account not found." };
   if (u.status !== "active") return { error: "This account is suspended." };
   await audit(u.id, "auth.email_verified");
-  await createSession(u.id, !u.totp_enabled);
+  await createSession(u.id, !u.totp_enabled, { authMethod: "email" });
   return afterLogin(u.id, next);
 }
 
@@ -200,7 +204,7 @@ export async function resetPasswordAction(_: R, form: FormData): Promise<R> {
     update users set password_hash = ${await hashPassword(password)}, must_change_password = false, updated_at = now()
     where email = ${email} returning id`)[0];
   if (!u) return { error: "Account not found." };
-  await sql`delete from sessions where user_id = ${u.id}`;
+  await revokeUserSessions(u.id, "password_reset");
   await audit(u.id, "auth.password_reset");
   redirect("/login?reset=1");
 }
@@ -221,7 +225,8 @@ export async function changePasswordAction(_: R, form: FormData): Promise<R> {
   if (password !== confirm) return { error: "Passwords don't match." };
   if (row.password_hash && (await verifyPassword(password, row.password_hash))) return { error: "Choose a different password from the current one." };
   await sql`update users set password_hash = ${await hashPassword(password)}, must_change_password = false, updated_at = now() where id = ${s.user.id}`;
-  await sql`delete from sessions where user_id = ${s.user.id} and id <> ${s.id}`;
+  await revokeUserSessions(s.user.id, "password_changed", s.id);
+  await rotateSession(s.id);
   await audit(s.user.id, "auth.password_changed");
   if (s.user.requires2fa && !s.user.totp_enabled) redirect("/account/2fa?required=1");
   return { ok: true, message: "Password updated. Other devices were signed out." };
@@ -283,7 +288,8 @@ export async function beginTotpSetup(): Promise<R> {
   if (!s || (s.user.totp_enabled && !s.mfaPassed)) return { error: "Login and complete verification first." };
   const secret = newTotpSecret();
   const jar = await cookies();
-  jar.set(SETUP_COOKIE, encrypt(`${s.user.id}:${secret}`), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 900, path: "/" });
+  const meta = await clientMeta();
+  jar.set(SETUP_COOKIE, encrypt(`${s.user.id}:${secret}`), { httpOnly: true, sameSite: "lax", secure: shouldUseSecureCookie(meta.host, meta.proto), maxAge: 900, path: "/" });
   const uri = otpauthUri(secret, s.user.email || s.user.username || s.user.ff_uid || s.user.display_name);
   const qr = await QRCode.toDataURL(uri, { margin: 1, width: 240, color: { dark: "#07060b", light: "#ffffff" } });
   return { ok: true, data: { qr, secret: secret.match(/.{1,4}/g)!.join(" ") } };
@@ -360,7 +366,13 @@ export async function confirmEmailChange(_: R, form: FormData): Promise<R> {
   const r = await verifyOtp(email, "change_email", str(form.get("code")));
   if (!r.ok) return { error: r.error };
   if (r.userId !== s.user.id) return { error: "This code belongs to another account." };
-  await sql`update users set email = ${email}, email_verified_at = now(), updated_at = now() where id = ${s.user.id}`;
+  await sql`
+    update users
+    set email = ${email},
+        email_verified_at = now(),
+        onboarding_progress = onboarding_progress || jsonb_build_object('email_verified_at', now(), 'last_step', 'email'),
+        updated_at = now()
+    where id = ${s.user.id}`;
   await audit(s.user.id, "auth.email_changed", null, { email });
   revalidatePath("/dashboard", "layout");
   revalidatePath("/account/connect");
@@ -372,7 +384,10 @@ export async function confirmEmailChange(_: R, form: FormData): Promise<R> {
 export async function revokeMySession(sessionId: string): Promise<R> {
   const s = await getRawSession();
   if (!s || (s.user.totp_enabled && !s.mfaPassed)) return { error: "Login first." };
-  await sql`delete from sessions where user_id = ${s.user.id} and id = ${sessionId}`;
+  await sql`
+    update sessions
+    set revoked_at = now(), revoke_reason = 'user_revoked_device'
+    where user_id = ${s.user.id} and id = ${sessionId} and revoked_at is null`;
   revalidatePath("/dashboard/security");
   return { ok: true };
 }
@@ -380,10 +395,19 @@ export async function revokeMySession(sessionId: string): Promise<R> {
 export async function revokeOtherSessions(): Promise<R> {
   const s = await getRawSession();
   if (!s || (s.user.totp_enabled && !s.mfaPassed)) return { error: "Login first." };
-  await sql`delete from sessions where user_id = ${s.user.id} and id <> ${s.id}`;
+  await revokeUserSessions(s.user.id, "user_revoked_others", s.id);
   await audit(s.user.id, "auth.sessions_revoked");
   revalidatePath("/dashboard/security");
   return { ok: true, message: "Signed out of all other devices." };
+}
+
+export async function revokeAllSessionsAction() {
+  const s = await getRawSession();
+  if (!s || (s.user.totp_enabled && !s.mfaPassed)) redirect("/login");
+  await revokeUserSessions(s.user.id, "user_signed_out_all");
+  await audit(s.user.id, "auth.sessions_revoked_all");
+  await destroySession("user_signed_out_all");
+  redirect("/login?reason=signed_out_all");
 }
 
 export async function unlinkProvider(provider: "google" | "discord"): Promise<R> {
@@ -392,9 +416,30 @@ export async function unlinkProvider(provider: "google" | "discord"): Promise<R>
   const u = (await sql<{ password_hash: string | null; google_id: string | null; discord_id: string | null }[]>`select password_hash, google_id, discord_id from users where id = ${s.user.id}`)[0];
   const remaining = [u.password_hash, provider === "google" ? u.discord_id : u.google_id].filter(Boolean).length;
   if (!remaining) return { error: "Set a password first so you don't lose access to your account." };
-  if (provider === "google") await sql`update users set google_id = null where id = ${s.user.id}`;
-  else await sql`update users set discord_id = null, discord_username = null where id = ${s.user.id}`;
+  if (provider === "google") {
+    await sql`
+      update users
+      set google_id = null,
+          google_linked_at = null,
+          onboarding_progress = onboarding_progress - 'google',
+          updated_at = now()
+      where id = ${s.user.id}`;
+  } else {
+    if (u.discord_id) {
+      await syncDiscordMemberRoles(u.discord_id, [], false).catch(() => {});
+    }
+    await sql`
+      update users
+      set discord_id = null,
+          discord_username = null,
+          discord_linked_at = null,
+          onboarding_progress = onboarding_progress - 'discord',
+          updated_at = now()
+      where id = ${s.user.id}`;
+  }
   await audit(s.user.id, `auth.unlink_${provider}`);
   revalidatePath("/dashboard", "layout");
+  revalidatePath("/dashboard/security");
+  revalidatePath("/account/connect");
   return { ok: true };
 }

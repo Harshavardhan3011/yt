@@ -24,7 +24,7 @@ export default async function SystemControlsPage() {
         (select count(*)::int from users f where f.fan_active = true and exists (select 1 from user_roles ur where ur.user_id = f.id and ur.role_key = 'fan') and not exists (select 1 from user_roles sa where sa.user_id = f.id and sa.role_key in ('owner','super_admin','admin'))) as eligible_fans,
         (select count(*)::int from yt_videos) as videos,
         (select count(*)::int from revenue_entries) as revenue_rows,
-        (select count(*)::int from sessions where expires_at > now()) as sessions_active`.then((r) => r[0]),
+        (select count(*)::int from sessions where expires_at > now() and revoked_at is null) as sessions_active`.then((r) => r[0]),
   ]);
 
   const checks = [

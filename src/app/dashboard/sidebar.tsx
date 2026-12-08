@@ -25,7 +25,6 @@ import {
   Key,
   LayoutDashboard,
   Lightbulb,
-  LogOut,
   Mail,
   Megaphone,
   Menu,
@@ -51,6 +50,7 @@ import {
 import type { NavGroup } from "@/lib/dash-nav";
 import type { RoleDisplayMeta } from "@/lib/auth/roles";
 import { logoutAction } from "@/app/actions/auth";
+import { LogoutActionButton } from "@/components/logout-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
 
@@ -289,15 +289,12 @@ function SidebarInner({ groups, user, unread, roleLabel, roleTone = "fan" }: Sid
               {roleLabel}
             </span>
           </div>
-          <form action={logoutAction}>
-            <button
-              className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-panel-2 hover:text-bad"
-              aria-label="Log out"
-              title="Log out"
-            >
-              <LogOut className="size-4" />
-            </button>
-          </form>
+          <LogoutActionButton
+            action={logoutAction}
+            iconOnly
+            label="Log out"
+            className="grid size-9 place-items-center rounded-full text-muted transition hover:bg-panel-2 hover:text-bad"
+          />
         </div>
       </div>
     </nav>

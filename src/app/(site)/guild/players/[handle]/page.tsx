@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Crown, Shield } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Crown, ExternalLink, Shield } from "lucide-react";
+import { SocialIcon } from "@/components/site/social-icon";
 import { getSession } from "@/lib/auth/session";
 import { isGuildmate } from "@/lib/dash-nav";
 import { playerByHandle, playerUpdates } from "@/lib/data";
@@ -8,7 +9,7 @@ import { cleanStats } from "@/lib/player";
 import { RankTiles } from "@/components/site/rank-card";
 import { GradientField } from "@/components/site/gradient-field";
 import { Empty } from "@/components/site/ui";
-import { timeAgo } from "@/lib/utils";
+import { compact, timeAgo } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,11 @@ export default async function PlayerPage({ params }: { params: Promise<{ handle:
                 {p.current_rank ? <span className="chip">Now: {p.current_rank}</span> : null}
                 {p.game_roles.map((r) => <span key={r} className="chip">{r}</span>)}
                 {p.badges.map((b) => <span key={b.key} className="chip chip-ok">{b.name}</span>)}
+                {p.youtube ? (
+                  <span className="chip border-[#FF4E45]/40 bg-[#FF0000]/10 text-[#FF6B6B]">
+                    <CheckCircle2 className="size-3" /> Verified YouTube
+                  </span>
+                ) : null}
               </div>
             </div>
             {mine ? <Link href="/dashboard/profile" className="btn btn-ghost btn-sm sm:ml-auto">Edit my card</Link> : null}
@@ -81,6 +87,53 @@ export default async function PlayerPage({ params }: { params: Promise<{ handle:
           )}
         </div>
       </section>
+
+      {p.youtube ? (
+        <section className="mx-auto max-w-5xl px-5 pb-12">
+          <div className="card flex flex-wrap items-center gap-4 p-5">
+            {p.youtube.avatar_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={p.youtube.avatar_url}
+                alt={p.youtube.channel_title}
+                className="size-14 shrink-0 rounded-full object-cover ring-2 ring-[#FF4E45]/40"
+              />
+            ) : (
+              <span className="grid size-14 shrink-0 place-items-center rounded-full bg-[#FF0000]/15 text-[#FF4E45]">
+                <SocialIcon name="youtube" className="size-6" />
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-display text-lg font-bold">{p.youtube.channel_title}</span>
+                <span className="chip border-[#FF4E45]/40 bg-[#FF0000]/10 text-[#FF6B6B]">
+                  <CheckCircle2 className="size-3" /> Verified Channel
+                </span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                {p.youtube.channel_handle ? <span>{p.youtube.channel_handle}</span> : null}
+                <span>
+                  {p.youtube.hidden_subscriber_count
+                    ? "Subscribers hidden"
+                    : p.youtube.subscriber_count !== null
+                      ? `${compact(p.youtube.subscriber_count)} subscribers`
+                      : "Subscribers unavailable"}
+                </span>
+                {p.youtube.video_count !== null ? <span>{compact(p.youtube.video_count)} videos</span> : null}
+                {p.youtube.view_count !== null ? <span>{compact(p.youtube.view_count)} views</span> : null}
+              </div>
+            </div>
+            <a
+              href={p.youtube.channel_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-fire btn-sm"
+            >
+              <ExternalLink className="size-3.5" /> Visit Channel
+            </a>
+          </div>
+        </section>
+      ) : null}
 
       <section className="mx-auto max-w-5xl px-5 pb-24">
         <h2 className="h-display mb-5 text-3xl">Game updates</h2>
