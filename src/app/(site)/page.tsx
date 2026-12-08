@@ -292,6 +292,9 @@ export default async function HomePage() {
       </section>
 
       {/* ───────────── LATEST VIDEOS (pinned horizontal) ───────────── */}
+      {/* GSAP wraps the pinned section in a pin-spacer; this React-owned wrapper keeps that spacer
+          inside a node React removes as a whole, so leaving the page can't hit "removeChild". */}
+      <div>
       <section className="relative overflow-hidden py-16 md:flex md:h-screen md:flex-col md:justify-center md:py-0" data-hscroll="">
         <div className="mx-auto w-full max-w-6xl px-5 sm:px-6">
           <SectionHead title="Latest uploads" className="sm:mb-10" action={<Link href="/videos" className="btn btn-ghost">All videos <ArrowRight className="size-4" /></Link>} />
@@ -317,6 +320,7 @@ export default async function HomePage() {
           </div>
         )}
       </section>
+      </div>
 
       {/* ───────────── SHORTS ───────────── */}
       {shorts.length ? (
