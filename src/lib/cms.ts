@@ -32,6 +32,12 @@ export const CONTENT_STATUSES = ["draft", "scheduled", "published", "unpublished
 export const ALL_PERMISSIONS: { key: string; label: string; group: string }[] = [
   { key: "site.settings", label: "Site settings & feature toggles", group: "Owner" },
   { key: "youtube.analytics", label: "YouTube analytics", group: "Owner" },
+  { key: "ytbot.view", label: "YouTube bot: view status, chat & analytics", group: "YouTube bot" },
+  { key: "ytbot.manage", label: "YouTube bot: AI, commands, timers, games, settings", group: "YouTube bot" },
+  { key: "ytbot.send", label: "YouTube bot: send messages to live chat", group: "YouTube bot" },
+  { key: "ytbot.moderate", label: "YouTube bot: moderation queue & timeouts", group: "YouTube bot" },
+  { key: "ytbot.coins", label: "YouTube bot: adjust viewer coins", group: "YouTube bot" },
+  { key: "ytbot.security", label: "YouTube bot: enable/disable, credentials & approvals", group: "YouTube bot" },
   { key: "integrations.view", label: "Integration health", group: "Owner" },
   { key: "security.view", label: "Security logs", group: "Owner" },
   { key: "users.manage", label: "Manage users", group: "Admin" },

@@ -3,7 +3,7 @@ import { sql } from "@/lib/db";
 import { DashHeader, Panel, Stat, EmptyNote } from "@/components/dash/ui";
 import { fmtDateTime } from "@/lib/utils";
 
-const GROUPS: Record<string, string> = { auth: "Sign-in & accounts", roles: "Roles", users: "User admin", guild: "Guild", stats: "Stats", content: "Content", settings: "Settings", notifications: "Notifications", moderation: "Moderation" };
+const GROUPS: Record<string, string> = { auth: "Sign-in & accounts", roles: "Roles", users: "User admin", guild: "Guild", stats: "Stats", content: "Content", settings: "Settings", notifications: "Notifications", moderation: "Moderation", ytbot: "YouTube bot" };
 
 export default async function SecurityLog({ searchParams }: { searchParams: Promise<{ group?: string; q?: string }> }) {
   const sp = await searchParams;

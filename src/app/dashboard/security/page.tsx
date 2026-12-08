@@ -8,7 +8,8 @@ import { ChangePasswordForm } from "@/components/change-password-form";
 import { GoogleAuthButton } from "@/components/google-auth-button";
 import { SocialIcon } from "@/components/site/social-icon";
 import { revokeMySession, revokeOtherSessions, unlinkProvider } from "@/app/actions/auth";
-import { DiscordCode, EmailChange, TwoFactorManage } from "./parts";
+import { DiscordCode, EmailChange, TwoFactorManage, YouTubeCode } from "./parts";
+import { unlinkYoutube } from "@/app/actions/ytbot";
 import { fmtDateTime, timeAgo } from "@/lib/utils";
 
 const ERRORS: Record<string, string> = {
@@ -21,10 +22,11 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const s = await requireUser("/dashboard/security");
   const u = s.user;
-  const [sessions, codesLeft] = await Promise.all([
+  const [sessions, codesLeft, ytLink] = await Promise.all([
     sql<{ id: string; ip: string | null; user_agent: string | null; created_at: Date; last_seen_at: Date }[]>`
       select id, ip, user_agent, created_at, last_seen_at from sessions where user_id = ${u.id} and expires_at > now() order by last_seen_at desc`,
     sql<{ n: number }[]>`select count(*)::int as n from recovery_codes where user_id = ${u.id} and used_at is null`.then((r) => r[0].n),
+    sql<{ display_name: string | null; linked_at: Date }[]>`select display_name, linked_at from ytbot_links where user_id = ${u.id}`.then((r) => r[0] ?? null).catch(() => null),
   ]);
 
   return (
@@ -90,6 +92,18 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
             <DiscordCode />
           </div>
         ) : null}
+      </Panel>
+
+      <Panel title="YouTube live chat" desc="Link your YouTube channel to vote in website polls from live chat (!vote) and connect your Bujjiii Coins to this account.">
+        {ytLink ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="chip chip-ok">Linked</span>
+            <span className="text-sm">{ytLink.display_name ?? "YouTube channel"} · since {fmtDateTime(ytLink.linked_at)}</span>
+            <ActionButton action={unlinkYoutube} confirm="Unlink your YouTube channel?">Unlink</ActionButton>
+          </div>
+        ) : (
+          <YouTubeCode />
+        )}
       </Panel>
 
       <Panel title="Active sessions" actions={sessions.length > 1 ? <ActionButton action={revokeOtherSessions} confirm="Sign out every other device?">Sign out others</ActionButton> : null}>

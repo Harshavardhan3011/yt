@@ -46,6 +46,8 @@ export function navFor(u: SessionUser, opts: { managesTeams: boolean; hasApplica
 
   const admin: NavItem[] = [];
   if (can(u, "youtube.analytics")) admin.push({ href: "/dashboard/admin/analytics", label: "YouTube analytics", icon: "chart" });
+  if (["ytbot.view", "ytbot.manage", "ytbot.send", "ytbot.moderate", "ytbot.coins", "ytbot.security"].some((p) => can(u, p)))
+    admin.push({ href: "/dashboard/admin/ytbot", label: "YouTube Bot Manager", icon: "bot" });
   if (can(u, "content.manage")) {
     admin.push({ href: "/dashboard/admin/content", label: "Website content", icon: "file-pen" });
     admin.push({ href: "/dashboard/admin/videos", label: "Videos", icon: "youtube" });

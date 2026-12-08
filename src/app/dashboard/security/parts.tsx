@@ -2,6 +2,7 @@
 import { useActionState, useState } from "react";
 import { confirmEmailChange, disableTotp, regenerateRecoveryCodes, startEmailChange } from "@/app/actions/auth";
 import { discordLinkCode } from "@/app/actions/me";
+import { createYtLinkCode } from "@/app/actions/ytbot";
 import { FormError, FormOk, OtpInput, PasswordInput } from "@/components/auth-ui";
 import { RecoveryCodes } from "@/components/totp-setup";
 import { CopyText } from "@/components/dash/form";
@@ -75,6 +76,24 @@ export function DiscordCode() {
       <FormError msg={st?.error} />
       <div>
         <button className="btn btn-ghost btn-sm" disabled={pending}>{st?.ok ? "New code" : "Get a /link code"}</button>
+      </div>
+    </form>
+  );
+}
+
+/** Link a YouTube channel: viewer types !link CODE in PAVANI's live chat (Bujjiii bot verifies it). */
+export function YouTubeCode() {
+  const [st, act, pending] = useActionState(createYtLinkCode, null);
+  return (
+    <form action={act} className="grid gap-3">
+      {st?.ok ? (
+        <div className="text-sm text-muted">
+          In PAVANI&apos;s YouTube live chat, type <code className="rounded bg-void px-1.5 py-0.5 text-text">!link {st.data.code}</code> within 15 minutes. <CopyText text={`!link ${st.data.code}`} />
+        </div>
+      ) : null}
+      <FormError msg={st?.error} />
+      <div>
+        <button className="btn btn-ghost btn-sm" disabled={pending}>{st?.ok ? "New code" : "Get a !link code"}</button>
       </div>
     </form>
   );
