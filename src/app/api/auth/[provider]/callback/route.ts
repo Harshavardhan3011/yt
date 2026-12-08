@@ -58,14 +58,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
     await audit(s.user.id, "ytbot.owner_connect", result.channel.id, { title: result.channel.title });
     redirect(`${back}?owner=connected`);
   }
-  if (!code) redirect(st.mode === "link" ? "/dashboard/security?error=cancelled" : "/login?error=oauth");
+  // Guildmate onboarding (/account/connect) gets its errors back on its own page; everyone else on Security.
+  const linkBack = st.next?.startsWith("/account/connect") ? "/account/connect" : "/dashboard/security";
+  if (!code) redirect(st.mode === "link" ? `${linkBack}?error=cancelled` : "/login?error=oauth");
 
   let prof: OAuthProfile;
   try {
     prof = await fetchProfile(provider, code, st.redirect);
   } catch (e) {
     console.error("[oauth]", provider, (e as Error).message);
-    redirect(st.mode === "link" ? "/dashboard/security?error=oauth" : "/login?error=oauth");
+    redirect(st.mode === "link" ? `${linkBack}?error=oauth` : "/login?error=oauth");
   }
 
   // ── link to the signed-in account ──
@@ -73,9 +75,17 @@ export async function GET(req: Request, ctx: { params: Promise<{ provider: strin
     const s = await getRawSession();
     if (!s || (s.user.totp_enabled && !s.mfaPassed)) redirect("/login");
     const other = (await sql<{ id: string }[]>`select id from users where ${col(provider)} = ${prof.id} and id <> ${s.user.id}`)[0];
-    if (other) redirect("/dashboard/security?error=linked_elsewhere");
+    if (other) redirect(`${linkBack}?error=linked_elsewhere`);
     await linkFields(provider, prof, s.user.id);
     await audit(s.user.id, `auth.link_${provider}`);
+    // No email on the account yet: adopt the provider's verified email (only if no other account uses it).
+    if (!s.user.email && prof.email && prof.emailVerified) {
+      const taken = await sql`select 1 from users where email = ${prof.email} and id <> ${s.user.id}`;
+      if (!taken.length) {
+        await sql`update users set email = ${prof.email}, email_verified_at = now(), updated_at = now() where id = ${s.user.id} and email is null`;
+        await audit(s.user.id, "auth.email_from_provider", null, { provider });
+      }
+    }
     redirect(st.next || `/dashboard/security?linked=${provider}`);
   }
 

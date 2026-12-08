@@ -2,7 +2,8 @@ import Link from "next/link";
 import { CheckCircle2, Crown, Shield, Swords, Users } from "lucide-react";
 import { getSettings } from "@/lib/settings";
 import { normalizeSocial } from "@/lib/social";
-import { contentByKind, featuredPlayers, guildCounts, guildLeadership, teamStats } from "@/lib/data";
+import { contentByKind, featuredPlayers, guildCounts, guildLeadership, guildRoster, teamStats } from "@/lib/data";
+import { cleanStats } from "@/lib/player";
 import { cached } from "@/lib/cache";
 import { Empty, PageHero } from "@/components/site/ui";
 import { Split } from "@/components/site/split";
@@ -16,13 +17,14 @@ export const dynamic = "force-dynamic";
 const ROLE_LABEL: Record<string, string> = { leader: "Guild Leader", co_leader: "Co-Leader", manager: "Manager" };
 
 export default async function GuildPage() {
-  const [s, counts, leaders, players, teams, rules] = await Promise.all([
+  const [s, counts, leaders, players, teams, rules, roster] = await Promise.all([
     getSettings(["guild", "features", "social"]),
     guildCounts(),
     cached("data:leaders", 60_000, guildLeadership),
     featuredPlayers(12),
     teamStats({ publicOnly: true }),
     cached("content:rule:public", 30_000, () => contentByKind("rule", { visibility: ["public"] })),
+    guildRoster().catch(() => []),
   ]);
   const g = s.guild;
   const open = s.features.recruitment && g.recruitment_open;
@@ -161,6 +163,45 @@ export default async function GuildPage() {
                 <div className="mt-1 truncate text-[11px] text-ember-2">{p.game_roles?.join(" · ")}</div>
               </div>
             ))}
+          </div>
+        </section>
+      ) : null}
+
+      {roster.length ? (
+        <section id="guildmates" className="mx-auto max-w-7xl scroll-mt-28 px-5 pb-16">
+          <div className="mb-5 flex items-end justify-between gap-3">
+            <h2 className="h-display text-3xl" data-reveal="left">Guildmates</h2>
+            <span className="text-sm text-muted">{roster.length} players · tap a card for ranks &amp; updates</span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-stagger="">
+            {roster.map((p) => {
+              const st = cleanStats(p.stats);
+              return (
+                <Link key={p.user_id} href={`/guild/players/${p.handle}`} className="card p-4 transition hover:border-ember/50">
+                  <div className="flex items-center gap-3">
+                    <div className="size-11 shrink-0 overflow-hidden rounded-full ring-2 ring-ember/50">
+                      {p.avatar_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={p.avatar_url} alt="" className="size-full object-cover" />
+                      ) : (
+                        <div className="grid size-full place-items-center bg-panel-2 font-display font-bold text-ember">{p.ign.replace(/^PG\s+/i, "").slice(0, 1)}</div>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate font-display font-bold">{p.ign}</div>
+                      <div className="truncate text-[11px] text-muted">
+                        {[p.ff_level ? `Lv. ${p.ff_level}` : null, ROLE_LABEL[p.guild_role] ?? null].filter(Boolean).join(" · ") || "Guildmate"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+                    {st.mode ? <span className="chip">{st.mode}{st.points ? ` ${st.points}` : ""}</span> : null}
+                    {st.heroic ? <span className="chip chip-fire">Heroic ×{st.heroic}</span> : null}
+                    {st.role ? <span className="chip">{st.role}</span> : null}
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         </section>
       ) : null}

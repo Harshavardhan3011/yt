@@ -8,6 +8,17 @@ export function isGuildmate(u: SessionUser) {
   return u.roles.some((r) => GUILD_ROLE_KEYS.includes(r));
 }
 
+/**
+ * Guildmates must link a verified email and their Discord before using the dashboard.
+ * Owner / super admin / admin accounts are exempt so the site can never lock out its operators.
+ */
+export function missingLinks(u: SessionUser): { email: boolean; discord: boolean } | null {
+  if (!isGuildmate(u) || u.roles.some((r) => ["owner", "super_admin", "admin"].includes(r))) return null;
+  const email = !(u.email && u.email_verified_at);
+  const discord = !u.discord_id;
+  return email || discord ? { email, discord } : null;
+}
+
 /** Sidebar for the signed-in user. Every section is gated by role / permission. */
 export function navFor(u: SessionUser, opts: { managesTeams: boolean; hasApplication: boolean }): NavGroup[] {
   const groups: NavGroup[] = [];

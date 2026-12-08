@@ -348,6 +348,7 @@ export async function confirmEmailChange(_: R, form: FormData): Promise<R> {
   await sql`update users set email = ${email}, email_verified_at = now(), updated_at = now() where id = ${s.user.id}`;
   await audit(s.user.id, "auth.email_changed", null, { email });
   revalidatePath("/dashboard", "layout");
+  revalidatePath("/account/connect");
   return { ok: true, message: "Email updated and verified." };
 }
 

@@ -8,6 +8,7 @@ import { getSetting } from "@/lib/settings";
 import { intOrNull, str } from "@/lib/utils";
 import { invalidate } from "@/lib/cache";
 import { isGuildmate } from "@/lib/dash-nav";
+import { cleanStats } from "@/lib/player";
 
 const NEED_LOGIN: R = { error: "Please log in again." };
 
@@ -48,6 +49,76 @@ export async function updatePlayerProfile(_: R, form: FormData): Promise<R> {
       highest_rank = excluded.highest_rank, game_roles = excluded.game_roles, bio = excluded.bio, updated_at = now()`;
   invalidate("data:");
   return ok("Player profile saved.");
+}
+
+/** Rank card + show-off screenshot on the guildmate's public player page. */
+export async function updateShowoff(_: R, form: FormData): Promise<R> {
+  const u = await actor();
+  if (!u) return NEED_LOGIN;
+  if (!isGuildmate(u)) return fail("Only guild members have a player profile.");
+  if (!rateLimit(`showoff:${u.id}`, 20, 3600_000)) return fail("Too many changes — try again later.");
+  const cur = (await sql<{ showcase_url: string | null }[]>`select showcase_url from player_profiles where user_id = ${u.id}`)[0];
+  if (!cur) return fail("Save your player profile first.");
+  const stats = cleanStats({
+    mode: str(form.get("mode")),
+    points: form.get("points"),
+    season: str(form.get("season")),
+    heroic: form.get("heroic"),
+    role: str(form.get("role")),
+    role_level: form.get("role_level"),
+    likes: form.get("likes"),
+    titles: str(form.get("titles")),
+    as_of: new Date().toISOString().slice(0, 10),
+  });
+  let showcase: string | null = cur.showcase_url;
+  try {
+    showcase = form.get("remove_showcase") === "on" ? null : await maybeUpload(form, "showcase", `guild/showcase/${u.id}`, cur.showcase_url, { maxMB: 6 });
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+  await sql`update player_profiles set stats = ${sql.json(stats)}, showcase_url = ${showcase}, updated_at = now() where user_id = ${u.id}`;
+  invalidate("data:");
+  return ok("Show-off card saved.");
+}
+
+const UPDATES_PER_DAY = 3;
+
+/** Daily game update: a short post (+ one screenshot) on the guildmate's player page. */
+export async function postGameUpdate(_: R, form: FormData): Promise<R> {
+  const u = await actor();
+  if (!u) return NEED_LOGIN;
+  if (!isGuildmate(u)) return fail("Only guild members can post game updates.");
+  const body = str(form.get("body")).slice(0, 1000);
+  const shot = form.get("media");
+  const hasShot = shot instanceof File && shot.size > 0;
+  if (!body && !hasShot) return fail("Write something or add a screenshot.");
+  const today = (await sql<{ n: number }[]>`
+    select count(*)::int as n from posts where author_id = ${u.id} and kind = 'update'
+      and created_at >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'`)[0].n;
+  if (today >= UPDATES_PER_DAY) return fail(`You've posted ${UPDATES_PER_DAY} updates today — come back tomorrow!`);
+  let media: string[] = [];
+  try {
+    if (hasShot) media = [await uploadFile(shot, `posts/${u.id}`, { maxMB: 8 })];
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+  const visibility = str(form.get("visibility")) === "guild" ? "guild" : "public";
+  const features = await getSetting("features");
+  // Guild-only updates go straight up; public ones follow the site's fan-post approval rule.
+  const status = visibility === "public" && features.fan_posts_need_approval ? "pending" : "published";
+  await sql`insert into posts (author_id, kind, body, media_urls, visibility, status) values (${u.id}, 'update', ${body}, ${media}, ${visibility}, ${status})`;
+  invalidate("data:");
+  return ok(status === "pending" ? "Update sent — it appears publicly after a moderator approves it." : "Update posted! 🔥");
+}
+
+export async function removeGameUpdate(_: R, form: FormData): Promise<R> {
+  const u = await actor();
+  if (!u) return NEED_LOGIN;
+  const id = str(form.get("id"));
+  const r = await sql`update posts set status = 'removed' where id = ${id} and author_id = ${u.id} and kind = 'update' returning id`;
+  if (!r.length) return fail("Update not found.");
+  invalidate("data:");
+  return ok("Update removed.");
 }
 
 export async function savePrefs(_: R, form: FormData): Promise<R> {

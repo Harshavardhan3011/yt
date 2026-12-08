@@ -132,6 +132,66 @@ export async function guildLeadership() {
     order by case p.guild_role when 'leader' then 0 when 'co_leader' then 1 else 2 end, p.ign`;
 }
 
+export type RosterPlayer = {
+  user_id: string;
+  handle: string;
+  ign: string;
+  avatar_url: string | null;
+  guild_role: string;
+  ff_level: number | null;
+  current_rank: string | null;
+  highest_rank: string | null;
+  stats: Record<string, unknown>;
+};
+
+/** Every active guildmate with a player profile, leadership first, then by level. */
+export function guildRoster() {
+  return cached("data:roster", 60_000, () =>
+    sql<RosterPlayer[]>`
+      select u.id as user_id, coalesce(u.username, u.id::text) as handle, coalesce(p.ign, u.display_name) as ign, u.avatar_url,
+             p.guild_role, p.ff_level, p.current_rank, p.highest_rank, p.stats
+      from player_profiles p join users u on u.id = p.user_id
+      where u.status = 'active' and exists (select 1 from user_roles r where r.user_id = u.id and r.role_key = any(${GUILD_ROLE_KEYS}))
+      order by case p.guild_role when 'leader' then 0 when 'co_leader' then 1 when 'manager' then 2 else 3 end,
+               p.ff_level desc nulls last, p.ign`,
+  );
+}
+
+export type PlayerPage = RosterPlayer & {
+  display_name: string;
+  bio: string | null;
+  game_roles: string[];
+  achievements: string[];
+  showcase_url: string | null;
+  joined: Date;
+  badges: { key: string; name: string }[];
+};
+
+/** Public player page by username (or user id). Only active guildmates have one. */
+export async function playerByHandle(handle: string) {
+  const isId = /^[0-9a-f-]{36}$/i.test(handle);
+  const rows = await sql<PlayerPage[]>`
+    select u.id as user_id, coalesce(u.username, u.id::text) as handle, coalesce(p.ign, u.display_name) as ign, u.display_name, u.avatar_url,
+           p.guild_role, p.ff_level, p.current_rank, p.highest_rank, p.stats, p.bio, p.game_roles, p.achievements, p.showcase_url,
+           u.created_at as joined,
+           coalesce((select json_agg(json_build_object('key', b.key, 'name', b.name)) from user_badges ub join badges b on b.id = ub.badge_id where ub.user_id = u.id), '[]') as badges
+    from player_profiles p join users u on u.id = p.user_id
+    where u.status = 'active'
+      and ${isId ? sql`u.id = ${handle}::uuid` : sql`u.username = ${handle.toLowerCase()}`}
+      and exists (select 1 from user_roles r where r.user_id = u.id and r.role_key = any(${GUILD_ROLE_KEYS}))`;
+  return rows[0] ?? null;
+}
+
+export type GameUpdate = { id: string; body: string; media_urls: string[]; visibility: string; status: string; created_at: Date };
+
+export function playerUpdates(userId: string, opts: { visibility: string[]; includePending?: boolean; limit?: number }) {
+  return sql<GameUpdate[]>`
+    select id, body, media_urls, visibility, status, created_at from posts
+    where author_id = ${userId} and kind = 'update' and visibility = any(${opts.visibility})
+      and status = any(${opts.includePending ? ["published", "pending"] : ["published"]})
+    order by created_at desc limit ${opts.limit ?? 20}`;
+}
+
 export function featuredPlayers(limit = 8) {
   return cached(`data:featured:${limit}`, 60_000, () => featuredPlayersRaw(limit));
 }
