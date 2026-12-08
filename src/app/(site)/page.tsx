@@ -25,6 +25,7 @@ import { Countdown, LiveTimer } from "@/components/countdown";
 import { PushButton } from "@/components/push-button";
 import { PollCard } from "@/components/poll-card";
 import { SocialIcon } from "@/components/site/social-icon";
+import { normalizeSocial } from "@/lib/social";
 import { getChannel, getLiveState, listVideos, upcomingStreams, type Video } from "@/lib/youtube";
 import { getSettings } from "@/lib/settings";
 import { featuredPlayers, feed, guildCounts, playerStats, pollsFor, teamStats } from "@/lib/data";
@@ -75,7 +76,7 @@ export default async function HomePage() {
   const nextStream = upcoming[0] ?? null;
   const guild = settings.guild ?? {};
   const creator = settings.creator ?? {};
-  const social = settings.social ?? {};
+  const social = normalizeSocial(settings.social);
   const features = settings.features ?? {};
   const xp: Record<string, number> = settings.xp ?? {};
   const levels: { name: string; xp: number }[] = [...(settings.levels ?? [])].sort((a, b) => a.xp - b.xp);
@@ -456,7 +457,12 @@ export default async function HomePage() {
               </Link>
               {social.discord ? (
                 <a href={social.discord} target="_blank" rel="noopener noreferrer" className="btn btn-ghost">
-                  <SocialIcon name="discord" className="size-4" /> Discord
+                  <SocialIcon name="discord" className="size-4" /> Join Discord
+                </a>
+              ) : null}
+              {social.instagram ? (
+                <a href={social.instagram} target="_blank" rel="noopener noreferrer" className="btn btn-ghost">
+                  <SocialIcon name="instagram" className="size-4" /> Instagram
                 </a>
               ) : null}
             </div>

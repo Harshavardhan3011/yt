@@ -5,6 +5,7 @@ import { ActionButton, ActionForm, Field } from "@/components/dash/form";
 import { cancelAction, sendChat } from "@/app/actions/ytbot";
 import { botStatus } from "@/lib/ytbot";
 import { ANY_YTBOT, Check, YtTabs, fmtIst } from "../_ui";
+import { DateTimeInput } from "@/components/date-time-input";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,7 @@ export default async function YtBotSender() {
               <textarea name="text" required maxLength={200} className="textarea min-h-24" placeholder="Next game in 2 minutes! Get ready 🔥" />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Schedule (IST, optional)" hint="Empty = send now"><input name="at" type="datetime-local" className="input" /></Field>
+              <Field label="Schedule (IST, optional)" hint="Empty = send now"><DateTimeInput name="at" placeholder="Send now" /></Field>
               <div className="pt-6"><Check name="allowLinks" label="Allow links in this message" /></div>
             </div>
           </ActionForm>

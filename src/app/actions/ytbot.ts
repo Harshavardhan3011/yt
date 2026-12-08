@@ -97,7 +97,7 @@ export async function botControl(_: R, f: FormData): Promise<R> {
   const perm = op === "test" ? ["ytbot.view", "ytbot.manage"] : op === "pause" || op === "resume" ? ["ytbot.security", "ytbot.moderate"] : "ytbot.security";
   const u = await actor(perm);
   if (!u) return DENIED;
-  if (!["reconnect", "reload", "pause", "resume", "set_video", "test", "prune"].includes(op)) return fail("Unknown action.");
+  if (!["reconnect", "reload", "pause", "resume", "set_video", "test", "prune", "verify_identity"].includes(op)) return fail("Unknown action.");
   const payload: Record<string, unknown> = {};
   if (op === "set_video") {
     const id = s(f, "videoId", 20);
@@ -111,7 +111,14 @@ export async function botControl(_: R, f: FormData): Promise<R> {
   }
   const id = await queueAction(op, payload, u.id);
   if (op !== "test") await audit(u.id, `ytbot.${op}`, "bot", payload);
-  return ok(op === "test" ? "Test queued — the result appears below within a few seconds." : "Sent to the bot.", { actionId: id });
+  return ok(
+    op === "test"
+      ? "Test queued — the result appears below within a few seconds."
+      : op === "verify_identity"
+        ? "Identity check queued — refresh in a few seconds."
+        : "Sent to the bot.",
+    { actionId: id },
+  );
 }
 
 /* ───────── AI + knowledge ───────── */

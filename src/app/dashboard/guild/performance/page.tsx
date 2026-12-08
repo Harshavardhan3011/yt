@@ -5,6 +5,7 @@ import { DashHeader, Panel, Stat, EmptyNote, StatusChip } from "@/components/das
 import { ActionForm, Field } from "@/components/dash/form";
 import { submitPerformance } from "@/app/actions/me";
 import { fmtDateTime, num } from "@/lib/utils";
+import { DateTimeInput } from "@/components/date-time-input";
 
 export default async function PerformancePage() {
   const { user: u } = await requireUser("/dashboard/guild/performance");
@@ -59,7 +60,7 @@ export default async function PerformancePage() {
                 {["Battle Royale", "Clash Squad", "Lone Wolf", "Custom Room", "Tournament"].map((m) => <option key={m}>{m}</option>)}
               </select>
             </Field>
-            <Field label="Played at (IST)"><input name="played_at" type="datetime-local" className="input" /></Field>
+            <Field label="Played at (IST)"><DateTimeInput name="played_at" placeholder="Now" /></Field>
             <Field label="Placement"><input name="placement" type="number" min={1} max={60} className="input" /></Field>
             <Field label="Kills"><input name="kills" type="number" min={0} max={60} required className="input" /></Field>
             <Field label="Damage"><input name="damage" type="number" min={0} className="input" /></Field>

@@ -1,9 +1,10 @@
+import Link from "next/link";
 import { requireUser, can } from "@/lib/auth/session";
 import { notFound } from "next/navigation";
 import { getSettings } from "@/lib/settings";
 import { DashHeader, Panel, Tabs } from "@/components/dash/ui";
 import { ActionForm, Field, Toggle } from "@/components/dash/form";
-import { saveCreator, saveDiscord, saveFeatures, saveLists, saveSocial } from "@/app/actions/admin";
+import { saveCreator, saveDiscord, saveFeatures, saveLists } from "@/app/actions/admin";
 
 const FEATURES: { key: string; label: string; hint: string }[] = [
   { key: "maintenance", label: "Maintenance mode", hint: "Public pages show a maintenance screen. Dashboards keep working." },
@@ -25,13 +26,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const { user: u } = await requireUser("/dashboard/admin/settings");
   const tabs = [
     can(u, "site.settings") && { key: "features", label: "Features", href: "?tab=features" },
-    (can(u, "site.settings") || can(u, "content.manage")) && { key: "creator", label: "Creator & socials", href: "?tab=creator" },
+    (can(u, "site.settings") || can(u, "content.manage")) && { key: "creator", label: "Creator profile", href: "?tab=creator" },
     (can(u, "site.settings") || can(u, "guild.manage")) && { key: "lists", label: "Ranks, roles & team types", href: "?tab=lists" },
     (can(u, "site.settings") || can(u, "discord.manage")) && { key: "discord", label: "Discord", href: "?tab=discord" },
   ].filter(Boolean) as { key: string; label: string; href: string }[];
   if (!tabs.length) notFound();
   const active = tabs.find((t) => t.key === tab)?.key ?? tabs[0].key;
-  const { features, creator, social, recruitment, team_types, discord } = await getSettings(["features", "creator", "social", "recruitment", "team_types", "discord"]);
+  const { features, creator, recruitment, team_types, discord } = await getSettings(["features", "creator", "recruitment", "team_types", "discord"]);
 
   return (
     <div className="space-y-6">
@@ -76,14 +77,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </div>
             </ActionForm>
           </Panel>
-          <Panel title="Social links">
-            <ActionForm action={saveSocial} submit="Save links">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                {["youtube", "discord", "instagram", "x", "facebook", "whatsapp", "telegram", "threads"].map((k) => (
-                  <Field key={k} label={k[0].toUpperCase() + k.slice(1)}><input name={k} type="url" defaultValue={social[k] ?? ""} className="input" /></Field>
-                ))}
-              </div>
-            </ActionForm>
+          <Panel title="Social links" desc="Instagram, Discord, YouTube and website links now live in their own manager — shared with the Discord and YouTube bots.">
+            <Link href="/dashboard/admin/socials" className="btn btn-ghost btn-sm">Open Social links manager</Link>
           </Panel>
         </>
       ) : null}

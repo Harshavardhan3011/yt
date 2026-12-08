@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { ScrollRow } from "@/components/scroll-row";
 
 export function DashHeader({ title, eyebrow, children, desc }: { title: string; eyebrow?: string; desc?: string; children?: ReactNode }) {
   return (
@@ -53,7 +54,7 @@ export function StatusChip({ status }: { status: string }) {
 
 export function Tabs({ items, active }: { items: { href: string; label: string; key: string; count?: number }[]; active: string }) {
   return (
-    <div className="scrollbar-none mb-6 flex w-fit max-w-full gap-1 overflow-x-auto rounded-full border border-line bg-panel p-1">
+    <ScrollRow outerClassName="mb-6 w-fit rounded-full border border-line bg-panel p-1" className="flex gap-1 rounded-full">
       {items.map((t) => (
         <Link
           key={t.key}
@@ -65,7 +66,7 @@ export function Tabs({ items, active }: { items: { href: string; label: string; 
           {t.count ? <span className={cn("ml-1.5 rounded-full px-1.5 text-xs", t.key === active ? "bg-void/15" : "bg-ember/15 text-ember-2")}>{t.count}</span> : null}
         </Link>
       ))}
-    </div>
+    </ScrollRow>
   );
 }
 

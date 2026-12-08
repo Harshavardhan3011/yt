@@ -36,6 +36,7 @@ export default async function IntegrationsPage() {
     { name: "Google sign-in", configured: isFirebaseConfigured(), ok: null, detail: `Firebase Auth (${process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "not set"})` },
     { name: "Discord sign-in", configured: set("DISCORD_CLIENT_ID", "DISCORD_CLIENT_SECRET"), ok: null, detail: "Redirect URI: /api/auth/discord/callback" },
     { name: "Media storage (Supabase)", configured: set("NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY"), ok: null, detail: "Public bucket pavani-media" },
+    { name: "Free Fire UID API", configured: set("FREEFIRE_API_KEY", "FREEFIRE_API_URL"), ok: null, detail: set("FREEFIRE_API_KEY") && !set("FREEFIRE_API_URL") ? "FREEFIRE_API_KEY set — add FREEFIRE_API_URL in .env" : "Player lookup + guild roster check (/verify-uid)" },
     { name: "Background jobs", configured: process.env.ENABLE_BACKGROUND_JOBS !== "false" || set("CRON_SECRET"), ok: h("jobs")?.ok ?? (live ? true : null), detail: process.env.ENABLE_BACKGROUND_JOBS === "false" ? "External cron → /api/cron/tick" : "In-process scheduler" },
   ];
 

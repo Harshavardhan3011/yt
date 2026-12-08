@@ -6,7 +6,8 @@ import { contentByKind } from "@/lib/data";
 import { cached } from "@/lib/cache";
 import { PageHero, StatTile } from "@/components/site/ui";
 import { Split } from "@/components/site/split";
-import { SocialIcon } from "@/components/site/social-icon";
+import { SocialLinks } from "@/components/site/social-links";
+import { normalizeSocial, socialEntries } from "@/lib/social";
 import { fmtDate } from "@/lib/utils";
 
 export const metadata = { title: "About PAVANI GAMING" };
@@ -21,7 +22,7 @@ export default async function AboutPage() {
     cached("content:sponsor", 30_000, () => contentByKind("sponsor")),
   ]);
   const c = s.creator ?? ({} as any);
-  const social = Object.entries(s.social ?? {}).filter(([, v]) => v);
+  const social = normalizeSocial(s.social);
   const blocks = [
     { icon: Sparkles, title: "Introduction", text: c.intro || ch?.description },
     { icon: Trophy, title: "Gaming journey", text: c.journey },
@@ -32,13 +33,7 @@ export default async function AboutPage() {
   return (
     <>
       <PageHero eyebrow="The creator" title={ch?.title ?? "PAVANI GAMING"} sub={c.tagline || "Free Fire creator, streamer and guild leader."}>
-        <div className="flex flex-wrap gap-2">
-          {social.map(([k, v]) => (
-            <a key={k} href={v} target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm capitalize">
-              <SocialIcon name={k} className="size-4" /> {k}
-            </a>
-          ))}
-        </div>
+        <SocialLinks variant="buttons" links={socialEntries(social)} />
       </PageHero>
 
       <section className="mx-auto max-w-7xl px-5 pb-16">

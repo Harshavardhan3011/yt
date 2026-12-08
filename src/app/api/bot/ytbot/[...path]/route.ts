@@ -5,6 +5,7 @@ import { awardFor } from "@/lib/xp";
 import { getSettings } from "@/lib/settings";
 import { getChannel, listVideos, upcomingStreams } from "@/lib/youtube";
 import { siteUrl } from "@/lib/utils";
+import { normalizeSocial } from "@/lib/social";
 import { REPLY_MODES, getYtConfig, saveYtConfig, setYtState, getYtState } from "@/lib/ytbot";
 
 export const dynamic = "force-dynamic";
@@ -60,10 +61,14 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
     ]);
     const uid = facts.find((f) => f.topic.toLowerCase() === "uid")?.text.match(/\d{6,}/)?.[0] ?? null;
     const scheduleFact = facts.find((f) => f.topic.toLowerCase() === "schedule");
+    const links = normalizeSocial(social as Record<string, unknown>);
+    const official = { ...links, website: links.website || siteUrl() };
     return json({
-      site: siteUrl(),
-      discord: guild?.discord_url || social?.discord || "",
-      social: Object.fromEntries(Object.entries(social ?? {}).filter(([k, v]) => v && k !== "discord").slice(0, 8)),
+      site: official.website,
+      discord: links.discord || guild?.discord_url || "",
+      // `social` keeps its old shape (no discord) for older bot builds; `links` is the full official set.
+      social: Object.fromEntries(Object.entries(official).filter(([k, v]) => v && k !== "discord" && k !== "discord_server_id" && k !== "instagram_handle")),
+      links: official,
       guild: guild ? { name: guild.name, guild_id: guild.guild_id, recruitment_open: guild.recruitment_open && features.recruitment, apply: siteUrl("/guild/apply") } : null,
       schedule: upcoming.slice(0, 3).map((v) => ({ title: v.title, when: ist(v.scheduled_start) })),
       scheduleNote: scheduleFact?.text ?? null,
@@ -165,8 +170,20 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
 async function ingest(b: Body) {
   const arr = (v: unknown, max: number) => (Array.isArray(v) ? v.slice(0, max) : []);
   if (b.status && typeof b.status === "object") {
-    // never store anything secret: the bot only sends booleans for credentials, but strip unknown big fields anyway
-    await setYtState("status", b.status);
+    // never store anything secret: the bot only sends booleans for credentials, and sanitize identity fields
+    const rawId = b.status.identity;
+    const identity =
+      rawId && typeof rawId === "object"
+        ? {
+            id: str(rawId.id, 40),
+            title: str(rawId.title, 120),
+            expectedId: str(rawId.expectedId, 40),
+            ok: Boolean(rawId.ok),
+            checkedAt: str(rawId.checkedAt, 40),
+            reason: str(rawId.reason, 400),
+          }
+        : null;
+    await setYtState("status", { ...b.status, identity });
   }
   await setYtState("analytics", {
     commandStats: arr(b.commandStats, 200),

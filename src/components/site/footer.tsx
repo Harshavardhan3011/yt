@@ -1,17 +1,16 @@
 import Link from "next/link";
 import { PushButton } from "@/components/push-button";
-import { SocialIcon } from "@/components/site/social-icon";
+import { SocialLinks, type SocialEntry } from "@/components/site/social-links";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const COLS = [
   { h: "Watch", l: [["/live", "Live"], ["/videos", "Videos"], ["/shorts", "Shorts"], ["/playlists", "Playlists"], ["/schedule", "Schedule"]] },
-  { h: "Guild", l: [["/guild", "Guild"], ["/guild/apply", "Apply"], ["/teams", "Teams"], ["/leaderboard", "Leaderboard"], ["/achievements", "Achievements"]] },
+  { h: "Guild", l: [["/guild", "Guild"], ["/guild/apply", "Apply"], ["/verify-uid", "Verify UID"], ["/teams", "Teams"], ["/leaderboard", "Leaderboard"], ["/achievements", "Achievements"]] },
   { h: "Community", l: [["/community", "Feed"], ["/polls", "Polls"], ["/gallery", "Gallery"], ["/giveaways", "Giveaways"], ["/tournaments", "Tournaments"]] },
   { h: "PAVANI", l: [["/about", "About"], ["/setup", "Setup"], ["/contact", "Contact"], ["/faq", "FAQ"], ["/privacy", "Privacy"], ["/terms", "Terms"]] },
 ] as const;
 
-export function SiteFooter({ social, channelTitle, avatar }: { social: Record<string, string>; channelTitle: string; avatar: string | null }) {
-  const links = Object.entries(social ?? {}).filter(([, v]) => !!v);
+export function SiteFooter({ social, channelTitle, avatar }: { social: SocialEntry[]; channelTitle: string; avatar: string | null }) {
   return (
     <footer className="relative overflow-hidden border-t border-line">
       <div className="mx-auto max-w-6xl px-5 pt-16 sm:px-6">
@@ -25,15 +24,7 @@ export function SiteFooter({ social, channelTitle, avatar }: { social: Record<st
               <div className="font-display text-lg font-bold tracking-tight">{channelTitle}</div>
             </div>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">Telugu Free Fire streams, a real guild and a community that plays along. Every number here is synced live from YouTube.</p>
-            {links.length ? (
-              <div className="mt-6 flex flex-wrap gap-1.5">
-                {links.map(([k, v]) => (
-                  <a key={k} href={v} target="_blank" rel="noopener noreferrer" className="grid size-10 place-items-center rounded-full border border-line-2 text-muted transition hover:border-text/40 hover:text-text" aria-label={k}>
-                    <SocialIcon name={k} />
-                  </a>
-                ))}
-              </div>
-            ) : null}
+            <SocialLinks links={social} className="mt-6" />
             <div className="mt-6 flex items-center gap-2">
               <PushButton compact />
             </div>

@@ -4,6 +4,7 @@ import { sql } from "@/lib/db";
 import { cached } from "@/lib/cache";
 import { Empty, PageHero } from "@/components/site/ui";
 import { cn } from "@/lib/utils";
+import { ScrollRow } from "@/components/scroll-row";
 
 export const metadata = { title: "Gallery" };
 export const dynamic = "force-dynamic";
@@ -39,13 +40,13 @@ export default async function GalleryPage({ searchParams }: { searchParams: Prom
         <Link href="/community?compose=fanart" className="btn btn-fire">Submit fan art</Link>
       </PageHero>
       <section className="mx-auto max-w-7xl px-5 pb-24">
-        <div className="scrollbar-none mb-8 flex gap-2 overflow-x-auto">
+        <ScrollRow outerClassName="mb-8" className="flex gap-2">
           {CATS.map((x) => (
-            <Link key={x.key} href={`/gallery?c=${x.key}`} scroll={false} className={cn("chip shrink-0 px-4 py-2", c === x.key && "chip-fire")}>
+            <Link key={x.key} href={`/gallery?c=${x.key}`} scroll={false} aria-current={c === x.key ? "page" : undefined} className={cn("chip shrink-0 px-4 py-2", c === x.key && "chip-fire")}>
               {x.label}
             </Link>
           ))}
-        </div>
+        </ScrollRow>
         {shown.length ? (
           <div className="columns-2 gap-4 sm:columns-3 lg:columns-4 [&>*]:mb-4">
             {shown.map((x, i) => (

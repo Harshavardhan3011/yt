@@ -5,6 +5,7 @@ import { DashHeader, Panel, EmptyNote, StatusChip } from "@/components/dash/ui";
 import { ActionForm, Field } from "@/components/dash/form";
 import { pollAction, savePoll } from "@/app/actions/engage";
 import { fmtDateTime } from "@/lib/utils";
+import { DateTimeInput } from "@/components/date-time-input";
 
 function istInput(d: Date | null | undefined) {
   return d ? new Date(new Date(d).getTime() + 5.5 * 3600_000).toISOString().slice(0, 16) : "";
@@ -57,8 +58,8 @@ export default async function PollsAdmin({ searchParams }: { searchParams: Promi
                 {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
             </Field>
-            <Field label="Starts (IST)" hint="Future = scheduled"><input name="starts_at" type="datetime-local" defaultValue={istInput(editing?.starts_at)} className="input" /></Field>
-            <Field label="Ends (IST)"><input name="ends_at" type="datetime-local" defaultValue={istInput(editing?.ends_at)} className="input" /></Field>
+            <Field label="Starts (IST)" hint="Future = scheduled"><DateTimeInput name="starts_at" defaultValue={istInput(editing?.starts_at)} /></Field>
+            <Field label="Ends (IST)"><DateTimeInput name="ends_at" defaultValue={istInput(editing?.ends_at)} /></Field>
           </div>
           <div className="flex flex-wrap gap-5 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" name="multi" defaultChecked={editing?.multi} className="check" /> Multiple choice</label>

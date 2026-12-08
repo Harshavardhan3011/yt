@@ -6,6 +6,7 @@ import { DashHeader, Panel, EmptyNote, StatusChip, Tabs } from "@/components/das
 import { ActionButton, ActionForm, Field } from "@/components/dash/form";
 import { announceEvent, deleteEvent, eventEntryAction, saveEvent } from "@/app/actions/engage";
 import { fmtDateTime } from "@/lib/utils";
+import { DateTimeInput } from "@/components/date-time-input";
 
 const istInput = (d: Date | null | undefined) => (d ? new Date(new Date(d).getTime() + 5.5 * 3600_000).toISOString().slice(0, 16) : "");
 const KINDS = [
@@ -58,13 +59,13 @@ export default async function EventsAdmin({ searchParams }: { searchParams: Prom
             <Field label="Rules"><textarea name="rules" defaultValue={editing?.rules} className="textarea min-h-20" /></Field>
           </div>
           <div className="grid gap-4 sm:grid-cols-4">
-            <Field label="Event date (IST)"><input name="event_at" type="datetime-local" defaultValue={istInput(editing?.event_at)} className="input" /></Field>
+            <Field label="Event date (IST)"><DateTimeInput name="event_at" defaultValue={istInput(editing?.event_at)} /></Field>
             <Field label="Status">
               <select name="status" defaultValue={editing?.status ?? "draft"} className="select">
                 {["draft", "scheduled", "published", "unpublished", "archived"].map((s) => <option key={s}>{s}</option>)}
               </select>
             </Field>
-            <Field label="Publish at (IST)"><input name="publish_at" type="datetime-local" defaultValue={istInput(editing?.publish_at)} className="input" /></Field>
+            <Field label="Publish at (IST)"><DateTimeInput name="publish_at" defaultValue={istInput(editing?.publish_at)} /></Field>
             <label className="flex items-end gap-2 pb-3 text-sm"><input type="checkbox" name="registrations_open" defaultChecked={editing?.registrations_open} className="check" /> Registrations open</label>
           </div>
         </ActionForm>
@@ -91,7 +92,8 @@ export default async function EventsAdmin({ searchParams }: { searchParams: Prom
                 </ActionForm>
                 {sp.entries === e.id ? (
                   entries.length ? (
-                    <table className="tbl mt-3">
+                    <div className="mt-3 overflow-x-auto">
+                    <table className="tbl">
                       <tbody>
                         {entries.map((x) => (
                           <tr key={x.id}>
@@ -109,6 +111,7 @@ export default async function EventsAdmin({ searchParams }: { searchParams: Prom
                         ))}
                       </tbody>
                     </table>
+                    </div>
                   ) : (
                     <p className="mt-3 text-sm text-muted">No entries yet.</p>
                   )

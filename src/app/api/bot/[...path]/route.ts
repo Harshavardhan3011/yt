@@ -5,6 +5,7 @@ import { getChannel, getLiveState, listVideos, upcomingStreams } from "@/lib/you
 import { GUILD_ROLE_KEYS, guildCounts, playerStats, pollsFor, teamStats, comingSoon } from "@/lib/data";
 import { PREF_KEYS } from "@/lib/notify";
 import { siteUrl } from "@/lib/utils";
+import { normalizeSocial } from "@/lib/social";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ path: string[] 
   switch (route) {
     case "config": {
       const { features, discord, social, guild } = await getSettings(["features", "discord", "social", "guild"]);
-      return json({ enabled: features.discord, site: siteUrl(), discord, social, guildName: guild.name, features: { polls: features.polls, giveaways: features.giveaways, tournaments: features.tournaments, scrims: features.scrims, recruitment: features.recruitment } });
+      const links = normalizeSocial(social as Record<string, unknown>);
+      return json({ enabled: features.discord, site: siteUrl(), discord, social: { ...links, website: links.website || siteUrl() }, guildName: guild.name, features: { polls: features.polls, giveaways: features.giveaways, tournaments: features.tournaments, scrims: features.scrims, recruitment: features.recruitment } });
     }
     case "stats": {
       const [ch, live, counts] = await Promise.all([getChannel(), getLiveState(), guildCounts()]);

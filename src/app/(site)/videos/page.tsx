@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { listVideos } from "@/lib/youtube";
 import { Empty, PageHero, ShortCard, VideoCard } from "@/components/site/ui";
 import { cn } from "@/lib/utils";
+import { ScrollRow } from "@/components/scroll-row";
 
 export const metadata = { title: "Videos" };
 export const dynamic = "force-dynamic";
@@ -41,10 +42,11 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
       <PageHero eyebrow="Watch" title="Videos" sub="Every upload from the channel — search, filter and save your favourites." />
       <section className="mx-auto max-w-7xl px-5 pb-24">
         <div className="sticky top-20 z-30 -mx-5 mb-8 border-y border-line/60 bg-void/85 px-5 py-3 backdrop-blur-xl">
-          <div className="scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1">
+          <ScrollRow outerClassName="-mx-1" className="flex gap-2 px-1">
             {TABS.map((t) => (
               <Link
                 key={t.key}
+                aria-current={type === t.key ? "page" : undefined}
                 href={`/videos?${new URLSearchParams({ type: t.key, ...(q ? { q } : {}) })}`}
                 className={cn("chip shrink-0 px-4 py-2 text-[11px]", type === t.key ? "chip-fire" : "hover:text-text")}
                 scroll={false}
@@ -52,7 +54,7 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
                 {t.label}
               </Link>
             ))}
-          </div>
+          </ScrollRow>
           <form className="mt-3 flex flex-wrap gap-2" action="/videos">
             <input type="hidden" name="type" value={type} />
             <label className="relative min-w-0 flex-1">

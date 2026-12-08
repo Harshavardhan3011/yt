@@ -5,6 +5,7 @@ import { DashHeader, Panel, EmptyNote, StatusChip } from "@/components/dash/ui";
 import { ActionButton, ActionForm, Field } from "@/components/dash/form";
 import { deleteReward, reviewClaim, saveReward } from "@/app/actions/engage";
 import { compact, fmtDateTime } from "@/lib/utils";
+import { DateTimeInput } from "@/components/date-time-input";
 
 const istInput = (d: Date | null | undefined) => (d ? new Date(new Date(d).getTime() + 5.5 * 3600_000).toISOString().slice(0, 16) : "");
 
@@ -71,7 +72,7 @@ export default async function RewardsAdmin({ searchParams }: { searchParams: Pro
                 {["draft", "scheduled", "published", "unpublished", "archived"].map((s) => <option key={s}>{s}</option>)}
               </select>
             </Field>
-            <Field label="Publish at (IST)"><input name="publish_at" type="datetime-local" defaultValue={istInput(editing?.publish_at)} className="input" /></Field>
+            <Field label="Publish at (IST)"><DateTimeInput name="publish_at" defaultValue={istInput(editing?.publish_at)} /></Field>
           </div>
         </ActionForm>
       </Panel>

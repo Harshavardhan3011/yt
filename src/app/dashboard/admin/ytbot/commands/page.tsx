@@ -14,7 +14,7 @@ type Cmd = {
   user_cooldown: number; global_cooldown: number; cost: number; enabled: boolean; uses: number; last_used_at: Date | null;
 };
 
-const VARS = ["{user}", "{userName}", "{target}", "{args}", "{arg1}", "{arg2}", "{coins}", "{coinName}", "{website}", "{discord}", "{instagram}", "{guildId}", "{uptime}", "{viewers}", "{streamTitle}", "{time}", "{date}", "{count}", "{random:1-100}", "{channel}", "{bot}"];
+const VARS = ["{user}", "{userName}", "{target}", "{args}", "{arg1}", "{arg2}", "{coins}", "{coinName}", "{website}", "{discord}", "{instagram}", "{youtube}", "{guildId}", "{uptime}", "{viewers}", "{streamTitle}", "{time}", "{date}", "{count}", "{random:1-100}", "{channel}", "{bot}"];
 
 export default async function YtBotCommands({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
   const sp = await searchParams;

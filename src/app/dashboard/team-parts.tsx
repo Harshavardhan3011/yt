@@ -4,6 +4,7 @@ import { Panel, Stat, StatusChip, EmptyNote } from "@/components/dash/ui";
 import { ActionForm, Field } from "@/components/dash/form";
 import { submitTeamMatch } from "@/app/actions/guild";
 import { fmtDateTime, num } from "@/lib/utils";
+import { DateTimeInput } from "@/components/date-time-input";
 
 type RosterRow = { user_id: string; ign: string };
 
@@ -20,7 +21,7 @@ export function TeamMatchForm({ teamId, roster, verified }: { teamId: string; ro
                 {["Battle Royale", "Clash Squad", "Custom Room", "Scrim", "Tournament"].map((m) => <option key={m}>{m}</option>)}
               </select>
             </Field>
-            <Field label="Played (IST)"><input name="played_at" type="datetime-local" className="input" /></Field>
+            <Field label="Played (IST)"><DateTimeInput name="played_at" placeholder="Now" /></Field>
             <Field label="Placement"><input name="placement" type="number" min={1} max={60} className="input" /></Field>
             <Field label="Team points"><input name="points" type="number" min={0} className="input" /></Field>
           </div>

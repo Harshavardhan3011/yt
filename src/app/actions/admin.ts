@@ -250,19 +250,6 @@ export async function saveCreator(_: R, form: FormData): Promise<R> {
   return ok("Creator profile saved.");
 }
 
-export async function saveSocial(_: R, form: FormData): Promise<R> {
-  const a = await actor(["site.settings", "content.manage"]);
-  if (!a) return DENIED;
-  const next: Record<string, string> = {};
-  for (const k of ["youtube", "discord", "instagram", "x", "facebook", "whatsapp", "telegram", "threads"]) {
-    const v = str(form.get(k));
-    if (v && !/^https?:\/\//.test(v)) return fail(`${k}: enter a full https:// link.`);
-    next[k] = v;
-  }
-  await setSetting("social", next);
-  return ok("Social links saved.");
-}
-
 export async function saveLists(_: R, form: FormData): Promise<R> {
   const a = await actor(["site.settings", "guild.manage"]);
   if (!a) return DENIED;

@@ -6,6 +6,7 @@ import gsap from "gsap";
 import { ArrowUpRight, Bell, LayoutDashboard, Menu, X } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { cn } from "@/lib/utils";
+import { SocialLinks, type SocialEntry } from "@/components/site/social-links";
 
 const PRIMARY = [
   { href: "/live", label: "Live" },
@@ -17,7 +18,7 @@ const PRIMARY = [
 
 const ALL = [
   { group: "Watch", items: [["/live", "Live"], ["/videos", "Videos"], ["/shorts", "Shorts"], ["/playlists", "Playlists"], ["/schedule", "Schedule"]] },
-  { group: "Guild", items: [["/guild", "Guild"], ["/guild/apply", "Join the guild"], ["/teams", "Teams"], ["/leaderboard", "Leaderboard"], ["/achievements", "Achievements"]] },
+  { group: "Guild", items: [["/guild", "Guild"], ["/guild/apply", "Join the guild"], ["/verify-uid", "Verify UID"], ["/teams", "Teams"], ["/leaderboard", "Leaderboard"], ["/achievements", "Achievements"]] },
   { group: "Community", items: [["/community", "Feed"], ["/polls", "Polls"], ["/gallery", "Gallery"], ["/giveaways", "Giveaways"], ["/tournaments", "Tournaments"], ["/scrims", "Scrims"]] },
   { group: "PAVANI", items: [["/about", "About"], ["/setup", "Gaming setup"], ["/contact", "Contact"], ["/faq", "FAQ"]] },
 ] as const;
@@ -27,11 +28,13 @@ export function SiteNav({
   avatar,
   user,
   unread,
+  social = [],
 }: {
   live: "live" | "upcoming" | "offline";
   avatar: string | null;
   user: { name: string; avatar: string | null } | null;
   unread: number;
+  social?: SocialEntry[];
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -187,6 +190,7 @@ export function SiteNav({
               </>
             )}
             <Link href="/guild/apply" className="btn btn-ghost">Join the guild</Link>
+            <SocialLinks links={social} className="sm:ml-auto" />
           </div>
         </div>
       </div>

@@ -35,6 +35,7 @@ export default async function YtBotSettings() {
 
       <Panel title="Credentials on the bot" desc="Reported by the bot as set / missing only — values never leave the bot machine. This is separate from the website's YouTube analytics token, which is never touched.">
         {status ? (
+          <>
           <ul className="grid gap-2 text-sm sm:grid-cols-2">
             {CREDS.map(([k, hint]) => (
               <li key={k} className="flex items-start gap-2 rounded-xl border border-line bg-void/40 px-3 py-2">
@@ -43,10 +44,25 @@ export default async function YtBotSettings() {
               </li>
             ))}
             <li className="flex items-start gap-2 rounded-xl border border-line bg-void/40 px-3 py-2">
-              <span className={`chip ${status.identity?.ok ? "chip-ok" : "chip-warn"}`}>{status.identity?.ok ? "verified" : "not verified"}</span>
-              <span className="text-xs text-muted">Bot channel identity {status.identity ? `(${status.identity.title})` : ""}. The bot refuses to post if the token belongs to another channel.</span>
+              <span className={`chip ${status.identity?.ok ? "chip-ok" : status.identity || status.lastError ? "chip-bad" : "chip-warn"}`}>
+                {status.identity?.ok ? "verified" : status.identity ? "failed" : "not verified"}
+              </span>
+              <span className="text-xs text-muted">
+                Bot channel identity
+                {status.identity?.ok
+                  ? ` (${status.identity.title || status.identity.id}${status.identity.id ? ` · ${status.identity.id}` : ""}). Verified against YouTube channels.list(mine=true).`
+                  : status.identity
+                    ? `${status.identity.title ? ` (${status.identity.title}${status.identity.id ? ` · ${status.identity.id}` : ""})` : ""}. ${status.identity.reason || status.lastError || "Channel verification failed."}`
+                    : `${status.lastError ? `: ${status.lastError}` : ": not checked yet."} The bot refuses to post if the token does not match YOUTUBE_CHAT_BOT_CHANNEL_ID.`}
+              </span>
             </li>
           </ul>
+          {security ? (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <ActionButton action={botControl} fields={{ op: "verify_identity" }}>Verify channel identity</ActionButton>
+            </div>
+          ) : null}
+        </>
         ) : (
           <p className="text-sm text-muted">The bot hasn&apos;t reported yet{ageSec != null && !online ? " (offline)" : ""}.</p>
         )}

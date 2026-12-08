@@ -6,6 +6,7 @@ import { analyticsBundle, latestReportingDate, CONTENT_TYPE_LABELS, TRAFFIC_LABE
 import { DashHeader, Panel, Stat, EmptyNote } from "@/components/dash/ui";
 import { AreaChart, BarList, NetBars } from "@/components/dash/charts";
 import { compact, duration, fmtDate, istDay, num, timeAgo, ytThumb } from "@/lib/utils";
+import { DateTimeInput } from "@/components/date-time-input";
 
 const PRESETS = [
   { key: "today", label: "Today" },
@@ -63,9 +64,9 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <form className="ml-auto flex flex-wrap items-center gap-2">
           <input type="hidden" name="range" value="custom" />
           {sp.video ? <input type="hidden" name="video" value={sp.video} /> : null}
-          <input type="date" name="from" defaultValue={start} max={end} className="input min-h-9 w-40 py-1 text-sm" />
+          <DateTimeInput mode="date" name="from" defaultValue={start} max={end} size="sm" required className="w-44" />
           <span className="text-muted">→</span>
-          <input type="date" name="to" defaultValue={end} max={today} className="input min-h-9 w-40 py-1 text-sm" />
+          <DateTimeInput mode="date" name="to" defaultValue={end} max={today} size="sm" required className="w-44" />
           <button className="btn btn-ghost btn-sm">Apply</button>
         </form>
       </div>

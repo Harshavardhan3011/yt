@@ -6,6 +6,7 @@ import { addComment, createPost, deleteComment, deletePost, editPost, loadCommen
 import type { FeedPost } from "@/lib/data";
 import { cn, timeAgo } from "@/lib/utils";
 import { ShareButton } from "./share-button";
+import { DateTimeInput } from "@/components/date-time-input";
 
 type Viewer = { id: string; name: string; staff: boolean; canAnnounce: boolean; guild: boolean; teams: { id: string; name: string }[] } | null;
 
@@ -80,7 +81,7 @@ export function Composer({ viewer, defaultKind = "post", needsApproval }: { view
             ))}
           </select>
         ) : null}
-        {staffish ? <input type="datetime-local" name="publish_at" className="input h-9 min-h-0 w-auto py-1 text-sm" title="Schedule (optional)" /> : null}
+        {staffish ? <DateTimeInput name="publish_at" size="sm" placeholder="Post now" title="Schedule (optional, IST)" className="w-auto min-w-44" /> : null}
         <button className="btn btn-fire btn-sm ml-auto" disabled={pending}>
           <Send className="size-4" /> {pending ? "Posting…" : "Post"}
         </button>

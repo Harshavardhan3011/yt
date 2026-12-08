@@ -63,6 +63,7 @@ export function navFor(u: SessionUser, opts: { managesTeams: boolean; hasApplica
   if (can(u, "submissions.review")) admin.push({ href: "/dashboard/admin/inbox", label: "Inbox", icon: "mail" });
   if (can(u, "integrations.view")) admin.push({ href: "/dashboard/admin/integrations", label: "Integrations", icon: "plug" });
   if (can(u, "security.view")) admin.push({ href: "/dashboard/admin/security", label: "Security log", icon: "scan" });
+  if (can(u, "site.settings")) admin.push({ href: "/dashboard/admin/socials", label: "Social links", icon: "share" });
   if (can(u, "site.settings")) admin.push({ href: "/dashboard/admin/settings", label: "Site settings", icon: "settings" });
   if (admin.length) groups.push({ title: "Owner & admin", items: admin });
   return groups;

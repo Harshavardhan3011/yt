@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CheckCircle2, Crown, Shield, Swords, Users } from "lucide-react";
 import { getSettings } from "@/lib/settings";
+import { normalizeSocial } from "@/lib/social";
 import { contentByKind, featuredPlayers, guildCounts, guildLeadership, teamStats } from "@/lib/data";
 import { cached } from "@/lib/cache";
 import { Empty, PageHero } from "@/components/site/ui";
@@ -26,7 +27,7 @@ export default async function GuildPage() {
   const g = s.guild;
   const open = s.features.recruitment && g.recruitment_open;
   const slots = g.max_members ? Math.max(0, g.max_members - counts.members) : null;
-  const discord = g.discord_url || s.social?.discord;
+  const discord = normalizeSocial(s.social).discord || g.discord_url || null;
 
   return (
     <>
@@ -82,6 +83,7 @@ export default async function GuildPage() {
                 <SocialIcon name="discord" className="size-4" /> Official Discord
               </a>
             ) : null}
+            <Link href="/verify-uid" className="btn btn-ghost">Verify UID</Link>
             <Link href="/login" className="btn btn-ghost">Guildmate login</Link>
           </div>
         </div>

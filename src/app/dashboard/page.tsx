@@ -9,11 +9,13 @@ import { userTeams } from "@/lib/data";
 import { DashHeader, Panel, Stat, EmptyNote } from "@/components/dash/ui";
 import { Countdown } from "@/components/countdown";
 import { compact, fmtDateTime, timeAgo } from "@/lib/utils";
+import { getSocial, socialEntries } from "@/lib/social";
+import { SocialLinks } from "@/components/site/social-links";
 
 export default async function DashboardHome() {
   const { user: u } = await requireUser("/dashboard");
   const staff = isStaff(u) || can(u, "guild.manage") || can(u, "teams.manage");
-  const [{ levels }, live, counts, notes, teams, queue] = await Promise.all([
+  const [{ levels }, live, counts, notes, teams, queue, social] = await Promise.all([
     getSettings(["levels"]),
     getLiveState().catch(() => null),
     sql<{ badges: number; saved: number; unread: number; votes: number }[]>`
@@ -34,6 +36,7 @@ export default async function DashboardHome() {
                  (select count(*)::int from matches where status = 'pending') as matches,
                  (select count(*)::int from roster_requests where status = 'pending') as roster`.then((r) => r[0])
       : Promise.resolve(null),
+    getSocial(),
   ]);
   const lv = levelFor(u.xp, levels);
 
@@ -181,6 +184,12 @@ export default async function DashboardHome() {
           </ul>
         </Panel>
       </div>
+
+      {socialEntries(social).length ? (
+        <Panel title="Follow PAVANI" desc="Official links — join the Discord for live alerts and chat with the squad.">
+          <SocialLinks variant="cards" links={socialEntries(social)} handles={{ instagram: social.instagram_handle }} className="sm:grid-cols-2 lg:grid-cols-4" />
+        </Panel>
+      ) : null}
     </div>
   );
 }

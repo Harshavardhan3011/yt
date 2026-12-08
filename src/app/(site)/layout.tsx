@@ -3,6 +3,7 @@ import { SiteFooter } from "@/components/site/footer";
 import { ScrollFX } from "@/components/site/scroll-fx";
 import { getChannel, getLiveState } from "@/lib/youtube";
 import { getSettings } from "@/lib/settings";
+import { normalizeSocial, socialEntries } from "@/lib/social";
 import { getSession, isStaff } from "@/lib/auth/session";
 import { sql } from "@/lib/db";
 import { kickJobs } from "@/lib/kick";
@@ -19,6 +20,8 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         .then((r) => r[0]?.n ?? 0)
         .catch(() => 0)
     : 0;
+  const social = normalizeSocial(settings.social);
+  const socialLinks = socialEntries(social);
   kickJobs();
 
   if (settings.features?.maintenance && !isStaff(session?.user)) {
@@ -28,7 +31,7 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
           <div className="eyebrow">Maintenance</div>
           <h1 className="h-display mt-3 text-5xl text-fire">Back soon</h1>
           <p className="mt-4 text-muted">The website is being upgraded. Catch the latest on YouTube meanwhile.</p>
-          <a className="btn btn-fire mt-6" href="https://www.youtube.com/@PAVANI_GAMING">Open YouTube</a>
+          <a className="btn btn-fire mt-6" href={social.youtube ?? "https://www.youtube.com/@PAVANI_GAMING"} target="_blank" rel="noopener noreferrer">Open YouTube</a>
         </div>
       </main>
     );
@@ -42,9 +45,10 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
         avatar={ch?.avatar ?? null}
         user={session ? { name: session.user.display_name, avatar: session.user.avatar_url } : null}
         unread={unread}
+        social={socialLinks}
       />
       <main id="main">{children}</main>
-      <SiteFooter social={settings.social ?? {}} channelTitle={ch?.title ?? "PAVANI GAMING"} avatar={ch?.avatar ?? null} />
+      <SiteFooter social={socialLinks} channelTitle={ch?.title ?? "PAVANI GAMING"} avatar={ch?.avatar ?? null} />
     </>
   );
 }

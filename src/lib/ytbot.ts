@@ -147,7 +147,15 @@ export async function setYtState(key: string, value: unknown) {
 export type YtStatus = {
   version: string; state: string; enabled: boolean; mode: string; paused: boolean; dryRun: boolean;
   live: { videoId: string; title: string; startedAt: string; joinedAt: string } | null;
-  identity: { title: string; ok: boolean } | null; credentials: Record<string, boolean>;
+  identity: {
+    id?: string | null;
+    title: string | null;
+    expectedId?: string | null;
+    ok: boolean;
+    checkedAt?: string | null;
+    reason?: string | null;
+  } | null;
+  credentials: Record<string, boolean>;
   ai: { provider: string; model: string; hasKey: boolean; usable: boolean };
   quota: { day: string; used: number; calls: number; budget: number; reserve: number; exhausted: boolean; breakdown: Record<string, number> };
   pollMs: number | null; lastPollAt: string | null; queue: number; lastError: string | null; lastErrorAt: string | null;

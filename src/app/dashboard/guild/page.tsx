@@ -14,6 +14,8 @@ import { PollCard } from "@/components/poll-card";
 import { Markdown } from "@/components/markdown";
 import { acceptRule } from "@/app/actions/me";
 import { fmtDate } from "@/lib/utils";
+import { getSocial, socialEntries } from "@/lib/social";
+import { SocialLinks } from "@/components/site/social-links";
 
 export default async function GuildHub() {
   const s = await requireUser("/dashboard/guild");
@@ -21,7 +23,7 @@ export default async function GuildHub() {
   if (!isGuildmate(u) && !can(u, "guild.manage")) notFound();
   const teams = await userTeams(u.id);
   const teamIds = teams.map((t) => t.id);
-  const [{ guild, features }, rosters, docs, accepted, posts, polls, viewer] = await Promise.all([
+  const [{ guild, features }, rosters, docs, accepted, posts, polls, viewer, social] = await Promise.all([
     getSettings(["guild", "features"]),
     Promise.all(teams.map((t) => teamRoster(t.id))),
     sql<ContentItem[]>`
@@ -33,6 +35,7 @@ export default async function GuildHub() {
     feed({ viewerId: u.id, visibility: ["guild"], teamIds, limit: 15 }),
     pollsFor({ visibility: ["guild"], teamIds, viewerId: u.id, includeClosed: true, limit: 6 }),
     viewerFor(s),
+    getSocial(),
   ]);
   const rules = docs.filter((d) => d.kind === "rule");
   const resources = docs.filter((d) => d.kind === "resource");
@@ -177,6 +180,12 @@ export default async function GuildHub() {
           {posts.length ? posts.map((p) => <PostCard key={p.id} post={p} viewer={viewer} />) : <EmptyNote>No guild posts yet.</EmptyNote>}
         </div>
       </Panel>
+
+      {socialEntries(social).length ? (
+        <Panel title="Official PAVANI links" desc="Share these with new guildmates — the Discord is where scrims and alerts happen.">
+          <SocialLinks variant="cards" links={socialEntries(social)} handles={{ instagram: social.instagram_handle }} className="sm:grid-cols-2 lg:grid-cols-4" />
+        </Panel>
+      ) : null}
     </div>
   );
 }

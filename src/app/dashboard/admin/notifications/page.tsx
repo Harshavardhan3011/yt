@@ -5,6 +5,7 @@ import { DashHeader, Panel, Stat, StatusChip, EmptyNote } from "@/components/das
 import { ActionButton, ActionForm, Field } from "@/components/dash/form";
 import { broadcastAction, composeBroadcast } from "@/app/actions/engage";
 import { compact, fmtDateTime } from "@/lib/utils";
+import { DateTimeInput } from "@/components/date-time-input";
 
 type B = { id: string; category: string; title: string; body: string; audience: { type: string }; channels: string[]; status: string; send_at: Date; sent_at: Date | null; is_test: boolean; stats: Record<string, number | string>; by: string | null; dedupe_key: string | null; discord_sent: number; discord_failed: number; discord_pending: number };
 
@@ -52,7 +53,7 @@ export default async function NotificationCenter() {
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Link" hint="/live, /videos/ID or https://…"><input name="url" className="input" /></Field>
             <Field label="Image (optional)"><input type="file" name="image" accept="image/*" className="text-sm text-muted" /></Field>
-            <Field label="Send at (IST)" hint="Empty = now"><input name="send_at" type="datetime-local" className="input" /></Field>
+            <Field label="Send at (IST)" hint="Empty = now"><DateTimeInput name="send_at" placeholder="Send now" /></Field>
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <div>

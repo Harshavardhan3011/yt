@@ -7,6 +7,7 @@ import { DashHeader, Panel, EmptyNote, StatusChip, Tabs } from "@/components/das
 import { ActionButton, ActionForm, Field } from "@/components/dash/form";
 import { deleteContent, saveContent, setContentStatus } from "@/app/actions/admin";
 import { fmtDateTime } from "@/lib/utils";
+import { DateTimeInput } from "@/components/date-time-input";
 
 /** "2026-12-07T18:30" in IST for datetime-local inputs. */
 function istInput(d: Date | string | null | undefined, dateOnly = false) {
@@ -64,11 +65,13 @@ export default async function ContentAdmin({ searchParams }: { searchParams: Pro
                         <select name={`data_${f.key}`} defaultValue={v ?? f.options?.[0]} className="select">
                           {f.options?.map((o) => <option key={o}>{o}</option>)}
                         </select>
+                      ) : f.type === "datetime" || f.type === "date" ? (
+                        <DateTimeInput name={`data_${f.key}`} mode={f.type === "date" ? "date" : "datetime"} defaultValue={f.type === "datetime" ? istInput(v) : v ? String(v).slice(0, 10) : ""} />
                       ) : (
                         <input
                           name={`data_${f.key}`}
-                          type={f.type === "datetime" ? "datetime-local" : f.type === "date" ? "date" : f.type === "url" ? "url" : "text"}
-                          defaultValue={f.type === "datetime" ? istInput(v) : f.type === "date" && v ? String(v).slice(0, 10) : v ?? ""}
+                          type={f.type === "url" ? "url" : "text"}
+                          defaultValue={v ?? ""}
                           className="input"
                         />
                       )}
@@ -99,7 +102,7 @@ export default async function ContentAdmin({ searchParams }: { searchParams: Pro
                   {CONTENT_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </Field>
-              <Field label="Publish at (IST, for scheduled)"><input name="publish_at" type="datetime-local" defaultValue={istInput(editing?.publish_at)} className="input" /></Field>
+              <Field label="Publish at (IST, for scheduled)"><DateTimeInput name="publish_at" defaultValue={istInput(editing?.publish_at)} /></Field>
               <Field label="Sort order"><input name="sort" type="number" defaultValue={editing?.sort ?? 0} className="input" /></Field>
               <label className="flex items-end gap-2 pb-3 text-sm"><input type="checkbox" name="pinned" defaultChecked={editing?.pinned} className="check" /> Pinned</label>
             </div>

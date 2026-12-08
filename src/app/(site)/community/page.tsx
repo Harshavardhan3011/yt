@@ -7,6 +7,7 @@ import { Empty, PageHero } from "@/components/site/ui";
 import { Composer, PostCard } from "@/components/feed";
 import { PollCard } from "@/components/poll-card";
 import { cn } from "@/lib/utils";
+import { ScrollRow } from "@/components/scroll-row";
 
 export const metadata = { title: "Community" };
 export const dynamic = "force-dynamic";
@@ -46,13 +47,13 @@ export default async function CommunityPage({ searchParams }: { searchParams: Pr
       <section className="mx-auto grid max-w-7xl gap-8 px-5 pb-24 lg:grid-cols-[1fr_360px]">
         <div className="grid min-w-0 content-start gap-4">
           <Composer viewer={viewer} defaultKind={sp.compose === "fanart" ? "fanart" : "post"} needsApproval={features.fan_posts_need_approval} />
-          <div className="scrollbar-none flex gap-2 overflow-x-auto">
+          <ScrollRow className="flex gap-2">
             {FILTERS.map((f) => (
-              <Link key={f.k} href={f.k ? `/community?kind=${f.k}` : "/community"} scroll={false} className={cn("chip shrink-0 px-3 py-1.5", (sp.kind ?? "") === f.k && "chip-fire")}>
+              <Link key={f.k} href={f.k ? `/community?kind=${f.k}` : "/community"} scroll={false} aria-current={(sp.kind ?? "") === f.k ? "page" : undefined} className={cn("chip shrink-0 px-3 py-1.5", (sp.kind ?? "") === f.k && "chip-fire")}>
                 {f.l}
               </Link>
             ))}
-          </div>
+          </ScrollRow>
           {posts.length ? posts.map((p) => <PostCard key={p.id} post={p} viewer={viewer} />) : <Empty title="Nothing here yet">Be the first to post!</Empty>}
         </div>
         <aside className="grid content-start gap-4 lg:sticky lg:top-24 lg:self-start">

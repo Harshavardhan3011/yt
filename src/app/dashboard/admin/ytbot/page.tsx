@@ -59,7 +59,29 @@ export default async function YtBotOverview() {
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
               <div><dt className="text-muted">Live stream</dt><dd>{st.live ? <a className="underline" href={`https://youtu.be/${st.live.videoId}`} target="_blank" rel="noreferrer">{st.live.title || st.live.videoId}</a> : "Not connected"}</dd></div>
               <div><dt className="text-muted">Connected since</dt><dd>{st.live ? fmtIst(st.live.joinedAt) : "—"}</dd></div>
-              <div><dt className="text-muted">Bot channel</dt><dd>{st.identity ? `${st.identity.title} ${st.identity.ok ? "✅" : "❌ wrong channel"}` : "not verified yet"}</dd></div>
+              <div>
+                <dt className="text-muted">Bot channel</dt>
+                <dd>
+                  {st.identity ? (
+                    st.identity.ok ? (
+                      <>
+                        {st.identity.title || st.identity.id} ✅
+                        {st.identity.id ? <span className="block font-mono text-xs text-muted">{st.identity.id}</span> : null}
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-bad">❌ {st.identity.title ? `${st.identity.title} (${st.identity.id ?? "unknown"})` : "Not verified"}</span>
+                        {st.identity.reason ? <span className="block text-xs text-bad">{st.identity.reason}</span> : null}
+                      </>
+                    )
+                  ) : (
+                    <>
+                      not verified yet
+                      {st.lastError ? <span className="block text-xs text-bad">{st.lastError}</span> : null}
+                    </>
+                  )}
+                </dd>
+              </div>
               <div><dt className="text-muted">Chat polling</dt><dd>{st.pollMs ? `every ${Math.round(st.pollMs / 1000)}s` : "—"} {st.lastPollAt ? `· last ${timeAgo(st.lastPollAt)}` : ""}</dd></div>
               <div><dt className="text-muted">AI</dt><dd>{st.ai.usable ? `${st.ai.provider} · ${st.ai.model}` : st.ai.hasKey ? "key set, provider unavailable" : "no AI key — knowledge & canned replies"}</dd></div>
               <div><dt className="text-muted">Send queue</dt><dd>{st.queue} waiting</dd></div>
@@ -71,6 +93,7 @@ export default async function YtBotOverview() {
           )}
           {security || can(user, "ytbot.moderate") ? (
             <div className="mt-5 flex flex-wrap gap-2">
+              {security ? <ActionButton action={botControl} fields={{ op: "verify_identity" }}>Verify identity</ActionButton> : null}
               {security ? <ActionButton action={botControl} fields={{ op: "reconnect" }}>Reconnect</ActionButton> : null}
               {security ? <ActionButton action={botControl} fields={{ op: "reload" }}>Reload settings</ActionButton> : null}
               {st?.paused ? <ActionButton action={botControl} fields={{ op: "resume" }}>Resume replies</ActionButton> : <ActionButton action={botControl} fields={{ op: "pause" }} confirm="Pause all bot replies? Moderation keeps running.">Pause replies</ActionButton>}

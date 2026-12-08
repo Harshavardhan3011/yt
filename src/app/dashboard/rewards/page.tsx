@@ -137,6 +137,7 @@ export default async function RewardsPage() {
 
       <Panel title="XP history">
         {history.length ? (
+          <div className="overflow-x-auto">
           <table className="tbl">
             <tbody>
               {history.map((h, i) => (
@@ -148,6 +149,7 @@ export default async function RewardsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         ) : (
           <EmptyNote>Log in tomorrow to start your streak.</EmptyNote>
         )}
